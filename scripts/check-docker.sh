@@ -24,8 +24,11 @@ DEVICES_URL="http://localhost:${IOT_DEVICES_HTTP_PORT}"
 PASSWORD="${CHECK_PASSWORD:-ops123}"   # mot de passe ops de scenarios/demo/config.yaml
 URL="http://localhost:${GAME_PORT}"
 
-compose() { docker compose -p "$PROJECT" "$@"; }
+compose() { docker compose -p "$PROJECT" -f docker-compose.yml -f scripts/compose.check.yml "$@"; }
 logs() { compose logs --no-color "$@" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
+# Cherche un texte dans une sortie déjà capturée. Ne jamais écrire « commande | grep -q » :
+# avec pipefail, grep coupe le tube dès qu'il trouve, et la commande est vue en échec.
+contains() { grep -qE -- "$2" <<<"$1"; }
 
 ok()   { echo "  ✅ $1"; }
 fail() {
@@ -53,11 +56,11 @@ curl -sf --max-time 5 "$URL/api/ping" >/dev/null || fail "le serveur ne répond 
 ok "le serveur répond (/api/ping)"
 
 # 2. Le scénario est chargé (sinon le serveur aurait refusé de démarrer)
-logs game | grep -q "scénario chargé" || fail "le scénario n'a pas été chargé"
+contains "$(logs game)" "scénario chargé" || fail "le scénario n'a pas été chargé"
 ok "scénario chargé"
 
 # 3. Le front est servi
-curl -sf --max-time 5 "$URL/" | grep -q '<div id="app">' || fail "le front n'est pas servi sur $URL/"
+contains "$(curl -sf --max-time 5 "$URL/" || true)" '<div id="app">' || fail "le front n'est pas servi sur $URL/"
 ok "front servi"
 
 # 4. Les conteneurs tournent toujours (pas de redémarrage en boucle)
@@ -69,10 +72,10 @@ ok "conteneurs game et gateway en marche"
 
 # 5. Le gateway IoT est connecté au serveur
 for _ in $(seq 1 20); do
-  logs game | grep -q "Gateway connected" && break
+  contains "$(logs game)" "Gateway connected" && break
   sleep 1
 done
-logs game | grep -q "Gateway connected" || fail "le gateway IoT ne s'est pas connecté"
+contains "$(logs game)" "Gateway connected" || fail "le gateway IoT ne s'est pas connecté"
 ok "gateway IoT connecté"
 
 # 6. Le bus HTTP des appareils (clavier, porte) répond et exige son jeton
@@ -84,13 +87,36 @@ ok "bus HTTP des appareils (clavier, porte) en marche et protégé par jeton"
 
 # 7. Une tablette se connecte avec un mot de passe de rôle, une autre est refusée
 tablet() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" 2>&1 || true; }
-tablet "$PASSWORD" | grep -q "connectée" || fail "une tablette n'arrive pas à se connecter avec « $PASSWORD »"
+contains "$(tablet "$PASSWORD")" "connectée" || fail "une tablette n'arrive pas à se connecter avec « $PASSWORD »"
 ok "tablette connectée avec un mot de passe de rôle"
-tablet "mauvais-mot-de-passe-check" | grep -q "refusée" || fail "un mauvais mot de passe n'est pas refusé"
+contains "$(tablet "mauvais-mot-de-passe-check")" "refusée" || fail "un mauvais mot de passe n'est pas refusé"
 ok "mauvais mot de passe refusé"
 
-# 8. Aucune erreur dans les logs du serveur
-if logs game | grep -qE "(ERROR|FATAL):"; then
+# 8. Une tablette ops reçoit une page publique ; la page réservée au master lui est « introuvable »
+#    (pages de scenarios/demo/pages/)
+tablet_page() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" --page "$2" 2>&1 || true; }
+contains "$(tablet_page "$PASSWORD" "linkedin.com/in/david-ecnasiol")" "page reçue" || fail "une tablette ops ne reçoit pas la page publique"
+contains "$(tablet_page "$PASSWORD" "intranet.carbona-racing.fr/notes/acces-bureaux")" "introuvable" || fail "une tablette ops reçoit une page réservée au master"
+ok "pages servies selon le rôle (page:watch)"
+
+# 9. Une page change en direct : l'ops regarde le LinkedIn de David, le master
+#    envoie le mail, et l'ops reçoit page:update avec le nouveau post.
+ops_log=$(mktemp)
+SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --page "linkedin.com/in/david-ecnasiol" >"$ops_log" 2>&1 &
+ops_pid=$!
+for _ in $(seq 1 15); do grep -q "page reçue" "$ops_log" && break; sleep 1; done
+grep -q "anciens-salaries" "$ops_log" && fail "le post caché est visible avant le mail"
+master_out=$(SERVER_URL="$URL" timeout 10 npx tsx server/scripts/tablette.ts "${CHECK_MASTER_PASSWORD:-master123}" --cmd mailDavid.send 2>&1 || true)
+contains "$master_out" "Mail envoyé" || fail "le master n'arrive pas à envoyer le mail (cmd)"
+for _ in $(seq 1 10); do grep -q "anciens-salaries" "$ops_log" && break; sleep 1; done
+kill "$ops_pid" 2>/dev/null || true
+{ grep -q "mise à jour de la page" "$ops_log" && grep -q "anciens-salaries" "$ops_log"; } \
+  || fail "la page de l'ops ne s'est pas mise à jour après le mail du master"
+rm -f "$ops_log"
+ok "page mise à jour en direct (cmd du master → page:update chez l'ops)"
+
+# 10. Aucune erreur dans les logs du serveur
+if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi
 ok "aucune erreur dans les logs du serveur"

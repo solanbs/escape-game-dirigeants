@@ -5,12 +5,17 @@
 import assert from 'node:assert/strict'
 import { createServer, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { Server } from 'socket.io'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { Welcome } from '@escape/shared'
-import { attachConnections, createSeats } from '../src/modules/connections/index.js'
-import type { ScenarioConfig } from '../src/modules/scenario-loader/index.js'
+import type { CommandResult, PageUpdate, PageWatchResult, Welcome } from '@escape/shared'
+import { attachConnections, createSeats, type Connections } from '../src/modules/connections/index.js'
+import { MemorySessionRepo } from '../src/modules/persistence/index.js'
+import { loadPages, type ScenarioConfig } from '../src/modules/scenario-loader/index.js'
+import { SessionManager } from '../src/modules/session/index.js'
+import { createEngine, registry } from '../src/modules/timeline/index.js'
+import { demoScenario } from '../src/scenarios/demo.js'
 import { silentLog } from './helpers.js'
 
 const config: ScenarioConfig = {
@@ -20,6 +25,9 @@ const config: ScenarioConfig = {
   },
 }
 
+// Les pages du scénario de démonstration.
+const pages = loadPages(join(import.meta.dirname, '../../scenarios/demo'), config)
+
 let httpServer: HttpServer
 let io: Server
 let url: string
@@ -28,7 +36,19 @@ const clients: Socket[] = []
 beforeEach(async () => {
   httpServer = createServer()
   io = new Server(httpServer)
-  attachConnections(io, { config, seats: createSeats(config), log: silentLog })
+
+  // Une vraie session, avec une partie lancée, comme sur le serveur.
+  let connections: Connections | undefined
+  const session = new SessionManager({
+    engine: createEngine(demoScenario, registry),
+    repo: new MemorySessionRepo(),
+    outputs: { pushViews() {}, pagesChanged: () => connections?.pagesChanged(), notify() {}, cue() {} },
+    log: silentLog,
+    pages,
+  })
+  session.create('Test')
+  session.start()
+  connections = attachConnections(io, { config, seats: createSeats(config), session, log: silentLog })
   await new Promise<void>((resolve) => httpServer.listen(0, resolve))
   url = `http://localhost:${(httpServer.address() as AddressInfo).port}`
 })
@@ -67,8 +87,13 @@ describe('connexion des tablettes', () => {
     assert.equal((await tablet({ password: 'm' })).refused, 'nombre maximum de joueurs atteint')
 
     first.socket.disconnect()
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.equal((await tablet({ password: 'm' })).welcome?.role, 'master')
+    // Le serveur libère la place dès qu'il voit la déconnexion : on réessaie jusqu'à 1 s.
+    let role: string | undefined
+    for (let i = 0; i < 50 && !role; i++) {
+      role = (await tablet({ password: 'm' })).welcome?.role
+      if (!role) await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.equal(role, 'master')
   })
 
   it('une tablette qui revient avec son jeton retrouve son rôle', async () => {
@@ -89,5 +114,101 @@ describe('connexion des tablettes', () => {
     io.to('ops').emit('test')
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.deepEqual(received, ['ops'])
+  })
+})
+
+/** Demande une page et renvoie la réponse directe du serveur. */
+function watch(socket: Socket, payload: unknown): Promise<PageWatchResult> {
+  return new Promise((resolve) => socket.emit('page:watch', payload, resolve))
+}
+
+describe('page:watch', () => {
+  it('une ops reçoit la page publique, sans le post pas encore débloqué', async () => {
+    const { socket } = await tablet({ password: 'o' })
+    const result = await watch(socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.equal(result.page.template, 'Linkedin')
+    const ids = (result.page.data as { activite: { id: string }[] }).activite.map((p) => p.id)
+    assert.ok(!ids.includes('anciens-salaries'))
+    assert.ok(!JSON.stringify(result.page).includes('visible'))
+  })
+
+  it('la page du master est « introuvable » pour une ops, visible pour le master', async () => {
+    const ops = await tablet({ password: 'o' })
+    assert.deepEqual(await watch(ops.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' }), { ok: false })
+    const master = await tablet({ password: 'm' })
+    assert.equal((await watch(master.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' })).ok, true)
+  })
+
+  it('une demande mal formée ou une page inconnue répondent { ok: false }', async () => {
+    const { socket } = await tablet({ password: 'o' })
+    assert.deepEqual(await watch(socket, { adresse: 'x' }), { ok: false })
+    assert.deepEqual(await watch(socket, { url: 'nexiste.pas' }), { ok: false })
+  })
+})
+
+/** Envoie une commande et renvoie la réponse directe du serveur. */
+function command(socket: Socket, payload: unknown): Promise<CommandResult> {
+  return new Promise((resolve) => socket.emit('cmd', payload, resolve))
+}
+
+/** Attend le prochain page:update (ou null après `ms`). */
+function nextUpdate(socket: Socket, ms = 500): Promise<PageUpdate | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms)
+    socket.once('page:update', (update: PageUpdate) => {
+      clearTimeout(timer)
+      resolve(update)
+    })
+  })
+}
+
+const postIds = (data: unknown) => (data as { activite: { id: string }[] }).activite.map((p) => p.id)
+
+describe('cmd et page:update : une page qui change en direct', () => {
+  it('le master envoie le mail : la page de l’ops se met à jour toute seule', async () => {
+    const ops = await tablet({ password: 'o' })
+    const master = await tablet({ password: 'm' })
+
+    const avant = await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.ok(avant.ok && !postIds(avant.page.data).includes('anciens-salaries'))
+
+    const update = nextUpdate(ops.socket)
+    assert.deepEqual(await command(master.socket, { node: 'mailDavid', input: 'send' }), { ok: true, message: 'Mail envoyé' })
+
+    const recu = await update
+    assert.ok(recu?.page, 'la tablette ops aurait dû recevoir page:update')
+    assert.equal(recu.url, 'linkedin.com/in/david-ecnasiol')
+    assert.ok(postIds(recu.page.data).includes('anciens-salaries'))
+    assert.ok(!JSON.stringify(recu).includes('visible'))
+  })
+
+  it('une ops ne peut pas envoyer le mail (réservé au master)', async () => {
+    const ops = await tablet({ password: 'o' })
+    assert.deepEqual(await command(ops.socket, { node: 'mailDavid', input: 'send' }), { ok: false, message: 'Action non autorisée' })
+  })
+
+  it('une commande mal formée est refusée', async () => {
+    const master = await tablet({ password: 'm' })
+    assert.deepEqual(await command(master.socket, { noeud: 'mailDavid' }), { ok: false, message: 'Commande mal formée' })
+  })
+
+  it('pas de mise à jour pour une page quittée (page:unwatch), ni quand rien ne change', async () => {
+    const ops = await tablet({ password: 'o' })
+    const master = await tablet({ password: 'm' })
+    await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
+
+    // Une action qui ne change pas la page : aucun envoi.
+    const rien = nextUpdate(ops.socket, 200)
+    await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'mauvais' })
+    assert.equal(await rien, null)
+
+    // La page quittée : aucun envoi, même quand elle change.
+    ops.socket.emit('page:unwatch', { url: 'linkedin.com/in/david-ecnasiol' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const quittee = nextUpdate(ops.socket, 200)
+    await command(master.socket, { node: 'mailDavid', input: 'send' })
+    assert.equal(await quittee, null)
   })
 })

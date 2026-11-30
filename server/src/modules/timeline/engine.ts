@@ -129,7 +129,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     trace: TraceEntry[],
   ): InputResult | void {
     const c = compiled.get(item.node)
-    const rt = state[item.node]
+    const rt = state.nodes[item.node]
     if (!c || !rt) return { ok: false, message: `Nœud inconnu : ${item.node}` }
 
     trace.push({
@@ -161,6 +161,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
         }
         trace.push({ kind: 'output', node: item.node, output })
         const link = `${item.node}.${output}`
+        if (!state.fired.includes(link)) state.fired.push(link)
         for (const target of linksFrom.get(link) ?? []) {
           queue.push({ ...target, payload, from: { kind: 'link', from: link } })
         }
@@ -180,9 +181,9 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     scenario,
 
     init() {
-      const state: EngineState = {}
+      const state: EngineState = { nodes: {}, fired: [] }
       for (const [id, c] of compiled) {
-        state[id] = { enabled: c.def.enabled ?? true, data: c.type.init(c.def.config) }
+        state.nodes[id] = { enabled: c.def.enabled ?? true, data: c.type.init(c.def.config) }
       }
       return state
     },
@@ -215,7 +216,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     view(state, role): NodeView[] {
       const views: NodeView[] = []
       for (const [id, c] of compiled) {
-        const rt = state[id]
+        const rt = state.nodes[id]
         if (!rt) continue
 
         // Le MJ voit tout, y compris l'état brut et les nœuds inactifs.
@@ -228,6 +229,10 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
         views.push({ id, type: c.type.name, enabled: true, data: c.type.view(rt.data, c.def.config) })
       }
       return views
+    },
+
+    outputs() {
+      return Object.fromEntries([...compiled].map(([id, c]) => [id, c.type.outputs]))
     },
   }
 }

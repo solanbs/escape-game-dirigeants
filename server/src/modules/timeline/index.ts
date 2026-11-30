@@ -24,4 +24,4 @@ export type {
   Scenario,
   TraceEntry,
 } from './types.js'
-export { AllOf, App, IotCue, Notify, PasswordLock, registry } from './nodes/index.js'
+export { AllOf, App, IotCue, MailThread, Notify, PasswordLock, registry } from './nodes/index.js'

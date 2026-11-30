@@ -6,7 +6,7 @@
 
 import type { Conditionnel } from './Communs.js'
 
-/** Champs que tous les blocs peuvent avoir : `id` et `when` (voir Communs.ts). */
+/** Champs que tous les blocs peuvent avoir : `id` et `visible` (voir Communs.ts). */
 type BlocCommun = Conditionnel
 
 // Chaque bloc a un `type` OBLIGATOIRE et toujours écrit en toutes lettres

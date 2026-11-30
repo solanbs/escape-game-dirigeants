@@ -15,6 +15,8 @@ export type Session = SessionInfo & { state: EngineState }
 export interface Outputs {
   /** L'état a changé : recalculer et envoyer la vue de chaque rôle. */
   pushViews(): void
+  /** L'état a changé : recalculer les pages regardées et envoyer celles qui ont changé. */
+  pagesChanged(): void
   /** Message ponctuel (toast) pour certains rôles. */
   notify(to: Role[], message: string): void
   /** Joue un cue IoT. Branché sur IotPort.cue() ; les erreurs sont gérées par l'adaptateur. */

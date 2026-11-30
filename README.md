@@ -10,6 +10,7 @@ La documentation est dans [docs/](./docs/README.md). Les règles de travail comm
 npm install
 cp .env.example .env      # puis ajuster si besoin
 npm run dev               # shared + serveur + front
+npm run dev:demo          # idem, avec une partie de démonstration déjà lancée
 npm run dev:gateway       # dans un autre terminal, si on teste l'IoT
 ```
 

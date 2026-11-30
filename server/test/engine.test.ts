@@ -56,7 +56,7 @@ describe('propagation des signaux', () => {
     })
 
     assert.deepEqual(result, { ok: true, message: 'Accès accepté' })
-    assert.equal(state.tool?.enabled, true)
+    assert.equal(state.nodes.tool?.enabled, true)
     assert.deepEqual(effects, [{ type: 'cue', name: 'success' }])
   })
 
@@ -68,8 +68,22 @@ describe('propagation des signaux', () => {
       from: master,
     })
     assert.equal(result.ok, false)
-    assert.equal(state.tool?.enabled, false)
+    assert.equal(state.nodes.tool?.enabled, false)
     assert.deepEqual(effects, [])
+  })
+
+  it('mémorise les sorties déclenchées dans fired, une seule fois chacune', () => {
+    let state = engine.init()
+    assert.deepEqual(state.fired, [])
+    state = engine.run(state, { node: 'lock', input: 'submit', payload: 'nope', from: master }).state
+    assert.deepEqual(state.fired, ['lock.failed'])
+    state = engine.run(state, { node: 'lock', input: 'submit', payload: 'nope', from: master }).state
+    state = engine.run(state, { node: 'lock', input: 'submit', payload: 'secret', from: master }).state
+    assert.deepEqual(state.fired, ['lock.failed', 'lock.solved'])
+  })
+
+  it('liste les sorties de chaque nœud', () => {
+    assert.deepEqual(engine.outputs(), { lock: ['solved', 'failed'], tool: [], cue: [] })
   })
 
   it("ne modifie jamais l'état reçu (fonction pure)", () => {
@@ -119,7 +133,7 @@ describe('droits', () => {
 
   it('le MJ peut déclencher n’importe quelle entrée', () => {
     const { state } = engine.run(engine.init(), { node: 'tool', input: 'enable', from: gm })
-    assert.equal(state.tool?.enabled, true)
+    assert.equal(state.nodes.tool?.enabled, true)
   })
 
   it('un nœud inactif ignore ses entrées', () => {
@@ -131,7 +145,7 @@ describe('droits', () => {
       from: master,
     })
     assert.equal(result.ok, false)
-    assert.equal(state.tool?.enabled, false)
+    assert.equal(state.nodes.tool?.enabled, false)
   })
 })
 
@@ -194,6 +208,6 @@ describe('types de nœuds', () => {
     )
     let s = e.init()
     for (const input of ['a', 'a', 'b', 'b']) s = e.run(s, { node: 'gate', input, from: gm }).state
-    assert.deepEqual(s.count?.data, { n: 1 })
+    assert.deepEqual(s.nodes.count?.data, { n: 1 })
   })
 })

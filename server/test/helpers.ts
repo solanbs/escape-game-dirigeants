@@ -14,11 +14,13 @@ export const gm: Actor = { kind: 'gm' }
 export function fakeOutputs() {
   const calls = {
     pushViews: 0,
+    pagesChanged: 0,
     notify: [] as { to: Role[]; message: string }[],
     cue: [] as CueName[],
   }
   const outputs: Outputs = {
     pushViews: () => void calls.pushViews++,
+    pagesChanged: () => void calls.pagesChanged++,
     notify: (to, message) => void calls.notify.push({ to, message }),
     cue: (name) => void calls.cue.push(name),
   }

@@ -2,11 +2,10 @@
  * Lecture et vérification de config.yaml : les rôles, leurs mots de passe,
  * leur écran et le nombre de joueurs (docs/architecture.md, section 5.5).
  */
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { load } from 'js-yaml'
 import { z } from 'zod'
 import { ScenarioError } from './errors.js'
+import { describeIssues, readYaml } from './yaml.js'
 
 export type RoleConfig = {
   motDePasse: string
@@ -44,10 +43,7 @@ export function loadConfig(dir: string): ScenarioConfig {
 
   const parsed = ConfigSchema.safeParse(raw)
   if (!parsed.success) {
-    throw new ScenarioError(
-      file,
-      parsed.error.issues.map((issue) => `${issue.path.join('.') || '(racine)'} : ${issue.message}`),
-    )
+    throw new ScenarioError(file, describeIssues(parsed.error))
   }
 
   const problems: string[] = []
@@ -78,19 +74,5 @@ export function loadConfig(dir: string): ScenarioConfig {
         { motDePasse: role.mot_de_passe, ecran: role.ecran, joueurs: role.joueurs },
       ]),
     ),
-  }
-}
-
-function readYaml(file: string): unknown {
-  let text: string
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch {
-    throw new ScenarioError(file, ['fichier introuvable'])
-  }
-  try {
-    return load(text)
-  } catch (err) {
-    throw new ScenarioError(file, [`YAML invalide : ${(err as Error).message.split('\n')[0]}`])
   }
 }

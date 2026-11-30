@@ -11,9 +11,13 @@ import { pinoHttp } from 'pino-http'
 import { Server } from 'socket.io'
 import type { IotDesiredState } from '@escape/shared/iot'
 import { logger } from './logger.js'
-import { attachConnections, createSeats } from './modules/connections/index.js'
+import { attachConnections, createSeats, type Connections } from './modules/connections/index.js'
 import { createIot } from './modules/iot/index.js'
-import { loadConfig, ScenarioError, type ScenarioConfig } from './modules/scenario-loader/index.js'
+import { MemorySessionRepo } from './modules/persistence/index.js'
+import { checkPageReferences, loadScenario, ScenarioError, type LoadedScenario } from './modules/scenario-loader/index.js'
+import { SessionManager } from './modules/session/index.js'
+import { createEngine, registry, type Engine } from './modules/timeline/index.js'
+import { demoScenario } from './scenarios/demo.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 /** Racine du dépôt (le même chemin depuis server/src en dev et server/dist en prod). */
@@ -31,15 +35,53 @@ const isProd = process.env.NODE_ENV === 'production'
 const scenarioDirSetting = process.env.SCENARIO_DIR ?? 'scenarios/demo'
 const scenarioDir = isAbsolute(scenarioDirSetting) ? scenarioDirSetting : join(repoRoot, scenarioDirSetting)
 
-let config: ScenarioConfig
+let scenario: LoadedScenario
+let engine: Engine
 try {
-  config = loadConfig(scenarioDir)
+  scenario = loadScenario(scenarioDir)
+  // Le déroulé vient encore de scenarios/demo.ts (remplacé par scenario.yaml à l'étape 4).
+  engine = createEngine(demoScenario, registry)
+  checkPageReferences(scenario.pages, engine.outputs())
 } catch (err) {
   if (!(err instanceof ScenarioError)) throw err
   logger.fatal(`scénario invalide, démarrage annulé\n${err.message}`)
   process.exit(1)
 }
-logger.info({ scenario: scenarioDir, roles: Object.keys(config.roles) }, 'scénario chargé')
+const { config, pages } = scenario
+logger.info({ scenario: scenarioDir, roles: Object.keys(config.roles), pages: pages.length }, 'scénario chargé')
+
+// ---------------------------------------------------------------------------
+// Le point central : la session.
+// ---------------------------------------------------------------------------
+
+// connections est créé plus bas (il a besoin de la session) : les sorties y renvoient.
+let connections: Connections | undefined
+
+const session = new SessionManager({
+  engine,
+  repo: new MemorySessionRepo(),
+  // Sorties branchées au fil des étapes (vues : 5, journal : 7, IoT : 10).
+  outputs: {
+    pushViews() {},
+    pagesChanged: () => connections?.pagesChanged(),
+    notify() {},
+    cue() {},
+  },
+  log: logger,
+  pages,
+})
+
+// Option de développement : `--demo` (ou DEMO_SESSION=1) ouvre et lance une
+// partie de démonstration au démarrage. Sans MJ (module gm, étape 6), c'est le
+// seul moyen de jouer des actions. Jamais activée dans docker-compose.yml.
+const demo = process.argv.includes('--demo') || process.env.DEMO_SESSION === '1'
+if (demo && (!session.info || session.info.status === 'ended')) {
+  session.create('Équipe de démonstration')
+  session.start()
+  logger.info('mode démo : partie de démonstration ouverte et lancée (en attendant le module gm, étape 6)')
+} else if (!session.info) {
+  logger.info('aucune partie en cours : les tablettes peuvent se connecter et lire les pages, pas encore agir (lancer avec --demo pour une partie de démonstration)')
+}
 
 // ---------------------------------------------------------------------------
 // Valeurs IoT temporaires, pour tester le gateway.
@@ -86,7 +128,7 @@ app.get('/api/ping', (_req, res) => {
 const httpServer = createServer(app)
 const io = new Server(httpServer)
 
-attachConnections(io, { config, seats: createSeats(config), log: logger })
+connections = attachConnections(io, { config, seats: createSeats(config), session, log: logger })
 
 const iot = createIot(io, {
   getDesiredState: () => desiredState,

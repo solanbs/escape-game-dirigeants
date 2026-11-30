@@ -12,15 +12,29 @@
  */
 
 /**
- * Champs d'un élément qui peut apparaître en cours de partie.
- * Lus par le serveur, qui RETIRE `when` et les éléments pas encore débloqués
- * avant d'envoyer la page : le template ne voit jamais `when`.
+ * Condition de visibilité, écrite dans les YAML (docs/architecture.md, section 5.6).
+ * Lue par le serveur, qui la RETIRE avant d'envoyer la page : le template ne la voit jamais.
+ */
+export type VisibleRule = {
+  /** Rôles qui voient l'élément. Absent sur une partie de page = mêmes rôles que la page. */
+  roles?: string[]
+  /** Apparaît quand cette ou ces sorties de nœud ont été déclenchées, ex. "mailDavid.sent". */
+  after?: string | string[]
+  /** Disparaît quand cette ou ces sorties ont été déclenchées. */
+  before?: string | string[]
+}
+
+/** Une règle, ou une liste de règles (il suffit qu'une soit vraie). */
+export type Visible = VisibleRule | VisibleRule[]
+
+/**
+ * Champs d'un élément qui peut apparaître en cours de partie (blocs compris).
  */
 export type Conditionnel = {
-  /** Identifiant stable ; obligatoire si l'élément a un `when` (sert de :key côté Vue). */
+  /** Identifiant stable ; obligatoire si l'élément a un `visible` (sert de :key côté Vue). */
   id?: string
-  /** Sortie(s) de nœud qui doivent avoir été déclenchées, ex. "mailDavid.sent". */
-  when?: string | string[]
+  /** Qui voit l'élément, et quand. Retiré par le serveur avant l'envoi. */
+  visible?: Visible
 }
 
 /** Un commentaire sous une publication. */

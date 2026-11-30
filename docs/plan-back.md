@@ -15,20 +15,25 @@
 | IoT : adaptateur serveur + `iot-gateway` (devices factices) | ✅ testé, pas encore relié à la session |
 | `index.ts` : assemble les modules | ✅ |
 | Connexion des tablettes par mot de passe de rôle, `config.yaml` (étape 1) | ✅ testé, essayé sur un vrai serveur |
-| Pages, vues, MJ, journal | ❌ étapes 2 à 7 |
+| Pages servies selon le rôle, filtre `visible` complet (étape 2) | ✅ testé, essayé sur un vrai serveur |
+| Actions des joueurs (`cmd`) et pages qui changent en direct (étape 3) | ✅ testé, essayé sur un vrai serveur |
+| Déroulé en YAML, vues, MJ, journal | ❌ étapes 4 à 7 |
 
 **Commandes utiles**
 
 ```bash
 npm test                                   # tous les tests du serveur
 npm run demo                               # une partie jouée dans le terminal
-npm run dev:server                         # le serveur seul
+npm run dev:server                         # le serveur seul, sans partie lancée
+npm run dev:demo                           # shared + serveur avec une partie de démo + front
 npm run tablette -w @escape/server -- ops123          # une fausse tablette (mot de passe d'un rôle)
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
+npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
+npm run tablette -w @escape/server -- master123 --cmd mailDavid.send                 # envoyer une action
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : `server/src/scenarios/demo.ts` (étape 4), les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
+**Encore provisoire dans le code** : l'option `--demo` (`npm run dev:demo`), qui ouvre et lance une partie de démonstration au démarrage, en attendant que le MJ puisse le faire (étape 6) ; sans elle, les tablettes se connectent et lisent les pages, mais toute action est refusée (« Aucune partie en cours ») ; `server/src/scenarios/demo.ts` (étape 4), les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
 
 ---
 
@@ -99,7 +104,7 @@ Le **raccordement IoT** (étape 10) peut avancer en parallèle dès la fin de l'
 
 ---
 
-### Étape 2 : une page servie
+### Étape 2 : une page servie ✅ faite
 
 **But** : le serveur lit les pages au démarrage ; une tablette demande une page par son `url` et la reçoit si son rôle est dans `visible.roles`, sinon « introuvable ».
 
@@ -123,9 +128,11 @@ Le **raccordement IoT** (étape 10) peut avancer en parallèle dès la fin de l'
 - une `url` en double ou un rôle inconnu empêche le démarrage ;
 - tests : `loadPages`, `views.page`.
 
+**Réalisé** : `scenarios/demo/pages/` (le LinkedIn de David, avec un post `visible: { after: mailDavid.sent }`, et une note réservée au master) ; `scenario-loader` lit et vérifie les pages (enveloppe stricte, template connu, `roles` obligatoire, rôles existants, `url` unique, `visible` des parties) et normalise les conditions ; module `views` (`page`, `isVisible`) avec **le filtre `visible` complet, en avance sur l'étape 3** (parties de page, `after`, `before`, règles par rôle), évalué pour l'instant avec une liste `fired` vide ; `session.page` ; `page:watch` dans `connections` ; types partagés `PageView`, `PageWatchResult`, `TEMPLATE_NAMES`, et `Conditionnel` aligné sur `visible` ; option `--page` de la fausse tablette ; une vérification de plus dans `check-docker.sh`. Le constructeur de `SessionManager` prend désormais un objet de dépendances. Les 24 pages de l'équipe passent la vérification.
+
 ---
 
-### Étape 3 : une page qui change
+### Étape 3 : une page qui change ✅ faite
 
 **But** : une ops regarde le LinkedIn de David ; le master envoie le mail à David ; sans rien faire, l'ops voit apparaître un nouveau post. Si cette étape marche, toute la chaîne est validée.
 
@@ -155,16 +162,18 @@ activite:
 |---|---|
 | `timeline` | `fired` dans l'état : chaque sortie déclenchée y est ajoutée (une fois). |
 | `timeline/nodes` | `MailThread` : entrée `send`, sortie `sent`. Un nœud `mailDavid` (`allow: [master]`) dans `demo.ts`. |
-| `views` | Le filtre `visible` complet : parcourir la page à toutes les profondeurs, évaluer `roles`, `after`, `before` avec le rôle et `fired`, retirer ce qui n'est pas visible, puis toutes les clés `visible`. |
+| `views` | ✅ déjà fait à l'étape 2 : le filtre `visible` complet. Il n'y a plus qu'à lui passer le vrai `fired`. |
 | `scenario-loader` | Vérifier que chaque `after` / `before` cite un nœud et une sortie qui existent. |
-| `session` | Donner `fired` à `views`. Après chaque action, prévenir les sorties : `pagesChanged()` (dans `ports.ts`). |
+| `session` | Remplacer la liste `fired` vide (`SessionManager.fired()`) par celle de la timeline. Après chaque action, prévenir les sorties : `pagesChanged()` (dans `ports.ts`). |
 | `connections` | Écouter `cmd` → `session.dispatch` → réponse directe. Retenir les pages regardées par chaque tablette (`page:watch` / `page:unwatch`). Sur `pagesChanged` : redemander chaque page regardée et envoyer `page:update` si elle a changé. |
 
 **Terminé quand**
 - deux fausses tablettes : l'ops regarde la page (1 post) ; le master envoie `cmd { node: 'mailDavid', input: 'send' }` ; l'ops reçoit `page:update` (2 posts) ;
 - la même commande envoyée par une ops est refusée ;
 - `mailDavid.snet` (faute de frappe) dans une page empêche le démarrage ;
-- tests : `fired`, filtre `visible` (rien débloqué, tout débloqué, `after`, `before`, règles par rôle, partie imbriquée).
+- tests : `fired` dans la timeline, et une page qui change quand `fired` change (le filtre lui-même est déjà testé).
+
+**Réalisé** : `fired` dans l'état de la timeline (l'état devient `{ nodes, fired }`) et `Engine.outputs()` ; type de nœud `MailThread` et nœud `mailDavid` dans `demo.ts` ; la session utilise le vrai `fired` et appelle `pagesChanged()` après chaque changement ; `checkPageReferences` vérifie au démarrage chaque `after` / `before` des pages ; `connections` : `cmd`, `page:unwatch`, suivi des pages regardées, `page:update` (`{ url, page }`, `page: null` si elle n'est plus visible) seulement si la page a changé ; type partagé `PageUpdate` ; options `--cmd` et affichage des mises à jour dans la fausse tablette ; une scène de plus dans `check-docker.sh`. **Provisoire** : sans MJ pour lancer la partie (étape 6), l'option `--demo` (`npm run dev:demo`, ou `DEMO_SESSION=1`) ouvre et lance une partie de démonstration au démarrage. Elle n'est jamais activée dans `docker-compose.yml` ; seul le contrôle Docker l'active, via `scripts/compose.check.yml`.
 
 ---
 

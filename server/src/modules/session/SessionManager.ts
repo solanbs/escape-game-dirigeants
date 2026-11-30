@@ -9,29 +9,49 @@
  * Toutes les entrées du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
-import type { Role, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
+import type { PageView, Role, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
+import type { PageDef } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
 import type { Effect, Engine, EngineInput, InputResult } from '../timeline/index.js'
+import { page as pageFor } from '../views/index.js'
 import type { Outputs, Session, SessionRepo } from './ports.js'
 import { makeSessionId } from './sessionId.js'
 
 /** Erreur « normale » (mauvais usage), à renvoyer telle quelle au MJ. */
 export class GameError extends Error {}
 
+export type SessionDeps = {
+  engine: Engine
+  repo: SessionRepo
+  outputs: Outputs
+  log: Logger
+  /** Pages du scénario (scenario-loader). */
+  pages?: readonly PageDef[]
+  /** Horloge, remplaçable dans les tests. */
+  now?: () => Date
+}
+
 export class SessionManager {
   private session: Session | null
   private log: Logger
+  private readonly engine: Engine
+  private readonly repo: SessionRepo
+  private readonly out: Outputs
+  private readonly baseLog: Logger
+  private readonly pages: readonly PageDef[]
+  private readonly now: () => Date
 
-  constructor(
-    private readonly engine: Engine,
-    private readonly repo: SessionRepo,
-    private readonly out: Outputs,
-    private readonly baseLog: Logger,
-    private readonly now: () => Date = () => new Date(),
-  ) {
+  constructor(deps: SessionDeps) {
+    this.engine = deps.engine
+    this.repo = deps.repo
+    this.out = deps.outputs
+    this.baseLog = deps.log
+    this.pages = deps.pages ?? []
+    this.now = deps.now ?? (() => new Date())
+
     // Reprise après redémarrage du serveur.
-    this.session = repo.loadActive()
-    this.log = this.session ? this.sessionLog(this.session) : baseLog
+    this.session = this.repo.loadActive()
+    this.log = this.session ? this.sessionLog(this.session) : this.baseLog
     if (this.session) this.log.info({ status: this.session.status }, 'session reprise')
   }
 
@@ -43,6 +63,19 @@ export class SessionManager {
     if (!this.session) return null
     const { state: _state, ...info } = this.session
     return info
+  }
+
+  /**
+   * La page `url` pour ce rôle, filtrée par `visible` (module views),
+   * ou `null` si elle n'existe pas ou n'est pas visible.
+   */
+  page(role: string, url: string): PageView | null {
+    return pageFor(this.pages, role, url, this.fired())
+  }
+
+  /** Sorties déclenchées depuis le début de la partie (vide sans partie). */
+  private fired(): readonly string[] {
+    return this.session?.state.fired ?? []
   }
 
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */
@@ -169,10 +202,11 @@ export class SessionManager {
     this.commit()
   }
 
-  /** Sauvegarde + envoi des nouvelles vues. */
+  /** Sauvegarde + envoi des nouvelles vues et pages. */
   private commit() {
     if (this.session) this.repo.save(this.session)
     this.out.pushViews()
+    this.out.pagesChanged()
   }
 
   private sessionLog(s: Session): Logger {

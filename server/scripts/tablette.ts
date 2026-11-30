@@ -3,15 +3,21 @@
  *
  *   npm run tablette -w @escape/server -- ops123              (mot de passe d'un rôle)
  *   npm run tablette -w @escape/server -- --token <jeton>     (reconnexion)
+ *   … -- ops123 --page linkedin.com/in/david-ecnasiol          (regarde une page, affiche ses mises à jour)
+ *   … -- master123 --cmd mailDavid.send                        (envoie une action : noeud.entrée[=valeur])
  *
  * Variables : SERVER_URL (défaut http://localhost:3000).
  * Reste connectée jusqu'à Ctrl+C. Si le serveur redémarre, elle se reconnecte
  * avec son jeton, comme le fera une vraie tablette.
  */
 import { io } from 'socket.io-client'
-import type { AuthPayload, Welcome } from '@escape/shared'
+import type { AuthPayload, CommandResult, PageUpdate, PageWatchResult, Welcome } from '@escape/shared'
 
 const args = process.argv.slice(2)
+const pageIndex = args.indexOf('--page')
+const pageUrl = pageIndex >= 0 ? args[pageIndex + 1] : undefined
+const cmdIndex = args.indexOf('--cmd')
+const cmdArg = cmdIndex >= 0 ? args[cmdIndex + 1] : undefined
 const url = process.env.SERVER_URL ?? 'http://localhost:3000'
 
 let auth: AuthPayload
@@ -30,7 +36,40 @@ socket.on('welcome', (welcome: Welcome) => {
   console.log(`            jeton : ${welcome.token}`)
   // Les reconnexions suivantes utilisent le jeton, pas le mot de passe.
   socket.auth = { token: welcome.token }
+
+  if (pageUrl) {
+    socket.emit('page:watch', { url: pageUrl }, (result: PageWatchResult) => {
+      if (!result.ok) {
+        console.log(`[${heure()}] 📄 page « ${pageUrl} » : introuvable`)
+        return
+      }
+      console.log(`[${heure()}] 📄 page reçue : « ${result.page.url} », template ${result.page.template}`)
+      console.log(indent(result.page.data))
+    })
+  }
+
+  if (cmdArg) {
+    // noeud.entrée[=valeur], ex. mailDavid.send ou alarmPanel.submit=1234
+    const [target, value] = cmdArg.split('=')
+    const [node, input] = (target ?? '').split('.')
+    socket.emit('cmd', { node, input, ...(value !== undefined && { payload: value }) }, (result: CommandResult) => {
+      console.log(`[${heure()}] ${result.ok ? '✅' : '❌'} commande ${cmdArg} : ${result.message ?? (result.ok ? 'ok' : 'refusée')}`)
+    })
+  }
 })
+
+socket.on('page:update', (update: PageUpdate) => {
+  if (!update.page) {
+    console.log(`[${heure()}] 🔄 la page « ${update.url} » n'est plus visible`)
+    return
+  }
+  console.log(`[${heure()}] 🔄 mise à jour de la page « ${update.url} »`)
+  console.log(indent(update.page.data))
+})
+
+function indent(data: unknown): string {
+  return JSON.stringify(data, null, 2).split('\n').map((l) => `            ${l}`).join('\n')
+}
 
 const password = 'password' in auth ? auth.password : undefined
 
@@ -59,7 +98,7 @@ socket.on('disconnect', (reason) => {
 })
 
 socket.onAny((event: string, ...payload: unknown[]) => {
-  if (event !== 'welcome') console.log(`[${heure()}] 📨 ${event}`, ...payload)
+  if (event !== 'welcome' && event !== 'page:update') console.log(`[${heure()}] 📨 ${event}`, ...payload)
 })
 
 process.on('SIGINT', () => {

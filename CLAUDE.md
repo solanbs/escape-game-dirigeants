@@ -50,6 +50,7 @@ server/        serveur et moteur (server/src/modules/)          back
 client/        front Vue 3 + Vite                               front
 iot-gateway/   processus qui pilote le matériel                 IoT
 scripts/       outils communs (check-docker.sh)                 tout le monde
+.github/       CI (GitHub Actions)                              tout le monde
 ```
 
 **Reste dans ton domaine.** Si une tâche demande de modifier le domaine d'un autre, fais le minimum nécessaire, explique-le dans le message de commit, et signale-le à l'utilisateur. Ne réécris jamais le travail d'un autre domaine pour qu'il corresponde à tes préférences.
@@ -93,7 +94,8 @@ scripts/       outils communs (check-docker.sh)                 tout le monde
 ```bash
 npm install                 # installer (à refaire si package-lock.json a changé)
 cp .env.example .env        # première fois ; ne jamais commiter .env
-npm run dev                 # shared + serveur + front (front : localhost:5173)
+npm run dev                 # shared + serveur + front (front : localhost:5173), sans partie lancée
+npm run dev:demo            # idem, avec une partie de démo lancée (en attendant le MJ, étape 6)
 npm run dev:gateway         # le gateway IoT, dans un autre terminal
 npm test                    # tests du serveur et du gateway
 npm run typecheck           # TypeScript, tous les paquets
@@ -117,6 +119,8 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - que le serveur répond, charge le scénario et sert le front ;
    - que le gateway IoT se connecte, et que son bus HTTP (clavier, porte) répond et exige son jeton ;
    - qu'une tablette se connecte avec un mot de passe de rôle et qu'un mauvais mot de passe est refusé ;
+   - qu'une tablette reçoit les pages de son rôle, et pas celles d'un autre rôle ;
+   - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
 
    Si une fonctionnalité importante est ajoutée, **ajouter sa vérification** dans `scripts/check-docker.sh`.
@@ -127,6 +131,12 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
 **Interdits** : `git push --force` sur `main`, commiter `.env` ou un secret, commiter `node_modules/` ou `dist/`, pousser en sautant une étape « parce que c'est un petit changement ».
 
 **Ne pousser que si l'utilisateur l'a demandé.** Ces étapes s'appliquent à chaque push, mais c'est l'utilisateur qui décide quand pousser.
+
+**La CI rejoue ces contrôles.** GitHub Actions (`.github/workflows/ci.yml`) relance `npm run check` et `npm run check:docker` à chaque push sur `main` et à chaque pull request. Elle **ne remplace pas** les étapes 3 et 4 : elle détecte après coup ce qui a échappé, quand le code cassé est déjà sur `main` pour tout le monde.
+- Après un push, vérifier que la CI passe (onglet **Actions** du dépôt, ou `gh run list` si `gh` est installé).
+- Si la CI échoue sur `main`, c'est la priorité : corriger tout de suite, ou annuler son commit (`git revert`, jamais `push --force`) et prévenir l'utilisateur.
+- Modifier `scripts/check-docker.sh` ou `docker-compose.yml`, c'est modifier ce que lance la CI : penser aux machines de GitHub (pas de carte son, d'où `IOT_SOUND_DEVICE`, et des délais à prévoir).
+- Le contrôle Docker ajoute `scripts/compose.check.yml`, qui active la partie de démo pour pouvoir jouer une action. Ne jamais mettre `DEMO_SESSION` dans `docker-compose.yml`.
 
 ## 8. Ce qu'il ne faut jamais faire
 

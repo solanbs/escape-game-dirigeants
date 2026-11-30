@@ -4,5 +4,6 @@
  * Seule porte d'entrée du module : les autres modules n'importent que ce fichier.
  */
 export { GameError, SessionManager } from './SessionManager.js'
+export type { SessionDeps } from './SessionManager.js'
 export { makeSessionId, slugify } from './sessionId.js'
 export type { Outputs, Session, SessionRepo } from './ports.js'

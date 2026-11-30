@@ -24,13 +24,14 @@ const log = pino(
 // Fausses sorties : à la place de Socket.IO et du module IoT, on affiche.
 const outputs: Outputs = {
   pushViews: () => {},
+  pagesChanged: () => {},
   notify: (to, message) => console.log(`   📣 toast pour [${to.join(', ')}] : ${message}`),
   cue: (name) => console.log(`   🔌 IoT : cue « ${name} » (lumières + son)`),
 }
 
 const engine = createEngine(demoScenario, registry)
 const repo = new MemorySessionRepo()
-const game = new SessionManager(engine, repo, outputs, log)
+const game = new SessionManager({ engine, repo, outputs, log })
 
 const master: Actor = { kind: 'player', role: 'master', deviceId: 'tab-fixe-1' }
 const ops: Actor = { kind: 'player', role: 'ops', deviceId: 'tab-1' }

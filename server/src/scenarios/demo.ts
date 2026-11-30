@@ -12,7 +12,7 @@
  * des applications qui se débloquent, un cue IoT, une notification, et des
  * nœuds visibles selon le rôle.
  */
-import { AllOf, App, IotCue, Notify, PasswordLock, node, type Scenario } from '../modules/timeline/index.js'
+import { AllOf, App, IotCue, MailThread, Notify, PasswordLock, node, type Scenario } from '../modules/timeline/index.js'
 
 export const demoScenario: Scenario = {
   id: 'demo',
@@ -27,6 +27,13 @@ export const demoScenario: Scenario = {
     cracker: node(App, {
       config: { title: 'Cracker de hash', app: 'Cracker' },
       visibleTo: ['master', 'ops'],
+    }),
+
+    // --- Le mail à David : il débloque un post sur son LinkedIn (pages/linkedin-david.yml)
+    mailDavid: node(MailThread, {
+      config: { contact: 'david.ecnasiol@aerofourneau-consulting.fr' },
+      allow: ['master'],
+      visibleTo: ['master'],
     }),
 
     // --- Étape A : l'alarme ----------------------------------------------------

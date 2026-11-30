@@ -75,6 +75,27 @@ export type NodeView = {
   data: unknown
 }
 
+/** Une page telle qu'envoyée à une tablette : filtrée pour son rôle, sans les clés `visible`. */
+export type PageView = {
+  url: string
+  /** Nom du template qui affiche `data` côté front (Article, Linkedin…). */
+  template: string
+  onglet?: { icone?: string }
+  data: unknown
+}
+
+/** `page:watch` : la tablette demande une page par son url. */
+export type PageWatchRequest = { url: string }
+
+/** Réponse directe à `page:watch`. `ok: false` = page introuvable (jamais « interdite »). */
+export type PageWatchResult = { ok: true; page: PageView } | { ok: false }
+
+/**
+ * `page:update` : une page regardée par la tablette a changé (une partie est
+ * apparue ou a disparu). `page: null` = elle n'est plus visible pour cette tablette.
+ */
+export type PageUpdate = { url: string; page: PageView | null }
+
 /** État complet envoyé à un client, déjà filtré pour son rôle. */
 export type ViewState = {
   role: Role

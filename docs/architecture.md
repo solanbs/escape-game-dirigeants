@@ -534,7 +534,7 @@ Types dans `shared/src/protocol.ts`. Connexion : `io({ auth: { password } })` ou
 |---|---|---|
 | `welcome` | `{ role, ecran, token }` ou `{ gm: true, token }` | après une connexion acceptée |
 | `view` | `ViewState` du rôle | à la connexion, puis à chaque changement |
-| `page:update` | `PageView` complète | quand une page regardée a changé |
+| `page:update` | `{ url, page }` : la `PageView` complète, ou `page: null` si elle n'est plus visible | quand une page regardée a changé |
 | `journal` | toutes les entrées visibles par la tablette | à la connexion |
 | `journal:add` | une nouvelle entrée visible par la tablette | à chaque nouvelle entrée |
 | `gm:dashboard` | le tableau de bord du MJ | au MJ, à la connexion puis à chaque changement |

@@ -140,7 +140,12 @@ export type Scenario = {
 export type NodeRuntime = { enabled: boolean; data: unknown }
 
 /** État complet d'une partie : un objet JSON, facile à sauvegarder et recharger. */
-export type EngineState = Record<string, NodeRuntime>
+export type EngineState = {
+  /** État de chaque nœud. */
+  nodes: Record<string, NodeRuntime>
+  /** Sorties déjà déclenchées ('alarmPanel.solved', 'mailDavid.sent'…), dans l'ordre, sans doublon. */
+  fired: string[]
+}
 
 export type RunResult = {
   state: EngineState
@@ -156,4 +161,6 @@ export interface Engine {
   /** Fonction pure : ne modifie pas `state`, n'a aucun effet de bord. */
   run(state: EngineState, input: EngineInput): RunResult
   view(state: EngineState, role: Role): NodeView[]
+  /** Les sorties déclarées par chaque nœud : sert à vérifier les `after` / `before` au démarrage. */
+  outputs(): Record<string, readonly string[]>
 }
