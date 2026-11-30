@@ -672,19 +672,20 @@ type GatewayConfig = {
   serverUrl: string
   token: string
 
-  light: { driver: 'wled'; url: string }
-  audio: { driver: 'mpv'; device?: string }
-  door: { driver: 'gpio' | 'http' | 'mqtt'; pin?: number; endpoint?: string }
-  keypad: { driver: 'http'; port: number }
+  light: { driver: 'fake' | 'wled'; wled: { url: string; presets: Record<string, number> } }
+  audio: { driver: 'fake' | 'mpv'; dir: string; device?: string; command: string }
+  deviceHttp: { host: string; port: number; token?: string }
+  door: { driver: 'fake' | 'http' }
+  keypad: { driver: 'fake' | 'http' }
 }
 ```
 
-- **Lumières** : WLED en HTTP/WiFi.
+- **Lumières** : bandeau 12 V non adressable piloté par un ESP32/WLED en mode Analog/PWM (3 MOSFET R/G/B). Le driver `wled.ts` appelle `POST /json/state` du contrôleur : une scène du serveur (`alarm`, `ambiance`…) est associée à un preset WLED via `IOT_WLED_PRESETS`. `getState()` renvoie la dernière scène appliquée, pour `STATE`/`HELLO`. Le contrôleur WLED a une IP statique (`IOT_WLED_URL`) ; son API n'a pas d'authentification, donc elle reste sur le LAN isolé. WLED en adressable ou MQTT reste possible derrière la même interface `LightDevice`.
 - **Audio** : driver `mpv` générique pour l'instant. L'enceinte filaire ou USB est recommandée : elle reste proche de l'hôte qui exécute `mpv`. La sortie est configurable (`device`), avec la sortie par défaut comme fallback. Un driver Bluetooth ou WiFi/Chromecast pourra être ajouté plus tard derrière la même interface `AudioDevice`.
-- **Clavier ESP32** : envoie le code au gateway via un endpoint HTTP local. Le gateway émet un `EVENT` de type `code`, attend l'`EVENT_ACK`, puis renvoie l'affichage au clavier.
-- **Porte** : capteur magnétique de type contact reed switch. Il indique `open` ou `closed`. Sur Raspberry Pi, il peut être lu directement sur un GPIO. Sans Pi, un ESP32 lit le capteur et envoie l'événement au gateway en HTTP ou MQTT.
+- **Clavier ESP32** : envoie le code au gateway via `POST /devices/keypad-main/events` sur le bus HTTP local, avec l'en-tête `X-Device-Token`. Le gateway émet un `EVENT` de type `code` et attend l'`EVENT_ACK`. Le retour d'affichage n'est pas implémenté (`display()` ne fait que logger).
+- **Porte** : capteur magnétique à contact reed switch, deux états (`open` / `closed`), envoyés sur `POST /devices/door-main/events`. Le gateway garde le dernier état pour `STATE`/`HELLO`. MQTT reste une perspective (§11.6).
 
-Lancement en développement : `npm run dev:gateway` (devices factices disponibles dans `iot-gateway/src/devices/fake.ts`).
+Lancement en développement : `npm run dev:gateway` (devices factices par défaut ; `fake.ts`).
 
 ### 11.4 Raccordement avec le moteur
 

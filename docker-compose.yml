@@ -38,6 +38,9 @@ services:
       IOT_AUDIO_DRIVER: ${IOT_AUDIO_DRIVER:-mpv}
       IOT_AUDIO_DIR: ${IOT_AUDIO_DIR:-/app/audio}
       IOT_AUDIO_DEVICE: ${IOT_AUDIO_DEVICE:-alsa/default}
+      IOT_LIGHT_DRIVER: ${IOT_LIGHT_DRIVER:-fake}
+      IOT_WLED_URL: ${IOT_WLED_URL:-http://192.168.1.51}
+      IOT_WLED_PRESETS: ${IOT_WLED_PRESETS:-alarm=1,alarm-off=2,ambiance=3,success=4,failure=5}
       IOT_DOOR_DRIVER: ${IOT_DOOR_DRIVER:-fake}
       IOT_KEYPAD_DRIVER: ${IOT_KEYPAD_DRIVER:-fake}
       IOT_DEVICES_HTTP_HOST: 0.0.0.0

@@ -2,6 +2,7 @@ import path from 'node:path'
 
 export type LogLevel = 'debug' | 'info'
 export type AudioDriver = 'fake' | 'mpv'
+export type LightDriver = 'fake' | 'wled'
 export type InputDriver = 'fake' | 'http'
 
 export type GatewayConfig = {
@@ -16,6 +17,13 @@ export type GatewayConfig = {
     dir: string
     device?: string
     command: string
+  }
+  light: {
+    driver: LightDriver
+    wled: {
+      url: string
+      presets: Record<string, number>
+    }
   }
   /** Bus HTTP partagé par tous les devices ESP32. */
   deviceHttp: {
@@ -44,6 +52,57 @@ function readAudioDriver(env: NodeJS.ProcessEnv): AudioDriver {
   if (!value || value === 'fake') return 'fake'
   if (value === 'mpv') return 'mpv'
   throw new Error('IOT_AUDIO_DRIVER must be fake or mpv')
+}
+
+function readLightDriver(env: NodeJS.ProcessEnv): LightDriver {
+  const value = env.IOT_LIGHT_DRIVER?.trim()
+  if (!value || value === 'fake') return 'fake'
+  if (value === 'wled') return 'wled'
+  throw new Error('IOT_LIGHT_DRIVER must be fake or wled')
+}
+
+function readWledUrl(env: NodeJS.ProcessEnv): string {
+  const value = env.IOT_WLED_URL?.trim()
+  if (!value) return ''
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('IOT_WLED_URL must be an http(s) URL')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('IOT_WLED_URL must be an http(s) URL')
+  }
+  return value.replace(/\/$/, '')
+}
+
+function readWledPresets(env: NodeJS.ProcessEnv): Record<string, number> {
+  const raw = env.IOT_WLED_PRESETS?.trim()
+  if (!raw) return {}
+
+  const presets: Record<string, number> = {}
+  for (const entry of raw.split(',')) {
+    const item = entry.trim()
+    if (!item) continue
+    const parts = item.split('=')
+    const name = parts[0]?.trim()
+    const value = parts[1]?.trim()
+    if (
+      parts.length !== 2 ||
+      !name ||
+      !value ||
+      !/^\d+$/.test(value) ||
+      Number(value) < 1 ||
+      Number(value) > 65535
+    ) {
+      throw new Error('IOT_WLED_PRESETS must look like alarm=1,ambiance=2')
+    }
+    if (presets[name] !== undefined) {
+      throw new Error(`IOT_WLED_PRESETS: duplicate scene ${name}`)
+    }
+    presets[name] = Number(value)
+  }
+  return presets
 }
 
 function readInputDriver(env: NodeJS.ProcessEnv, key: string): InputDriver {
@@ -83,6 +142,13 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
       device: env.IOT_AUDIO_DEVICE?.trim() || undefined,
       command: readString(env, 'IOT_AUDIO_COMMAND', 'mpv'),
     },
+    light: {
+      driver: readLightDriver(env),
+      wled: {
+        url: readWledUrl(env),
+        presets: readWledPresets(env),
+      },
+    },
     deviceHttp: {
       host: readString(env, 'IOT_DEVICES_HTTP_HOST', '0.0.0.0'),
       port: readPort(env, 'IOT_DEVICES_HTTP_PORT', 8080),
@@ -97,6 +163,15 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     !config.deviceHttp.token
   ) {
     throw new Error('IOT_DEVICE_TOKEN is required when a device driver is http')
+  }
+
+  if (config.light.driver === 'wled') {
+    if (!config.light.wled.url) {
+      throw new Error('IOT_WLED_URL is required when IOT_LIGHT_DRIVER is wled')
+    }
+    if (!Object.keys(config.light.wled.presets).length) {
+      throw new Error('IOT_WLED_PRESETS is required when IOT_LIGHT_DRIVER is wled')
+    }
   }
 
   return config

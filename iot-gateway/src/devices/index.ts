@@ -7,6 +7,7 @@ import { createDeviceHttpServer } from './http-server.js'
 import { createHttpKeypad } from './keypad-http.js'
 import type { GatewayDevices } from './types.js'
 import { createMpvAudio } from './mpv.js'
+import { createWledLight } from './wled.js'
 
 /**
  * Les devices sont choisis par configuration. Les drivers HTTP partagent un
@@ -20,6 +21,14 @@ export function createDevices(config: GatewayConfig, logger: Logger): GatewayDev
       audioDir: config.audio.dir,
       command: config.audio.command,
       device: config.audio.device,
+      logger,
+    })
+  }
+
+  if (config.light.driver === 'wled') {
+    devices.light = createWledLight({
+      baseUrl: config.light.wled.url,
+      presets: config.light.wled.presets,
       logger,
     })
   }

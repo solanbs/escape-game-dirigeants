@@ -42,6 +42,20 @@ describe('devices/index', () => {
     expect('pushCode' in devices.keypad).toBe(true)
   })
 
+  it('branche le bandeau WLED quand le driver est configuré', async () => {
+    const devices = createDevices(
+      makeConfig({
+        light: {
+          driver: 'wled',
+          wled: {url: 'http://127.0.0.1:1', presets: {alarm: 1}},
+        },
+      }),
+      makeLogger(),
+    )
+
+    await expect(devices.light.setScene('alarm')).rejects.toThrow(/impossible de joindre WLED/)
+  })
+
   it('branche porte et clavier sur un seul bus HTTP', async () => {
     const port = await freePort()
     const logger = makeLogger()
