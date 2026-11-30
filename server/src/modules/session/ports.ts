@@ -13,6 +13,8 @@ export type Session = SessionInfo & { state: EngineState }
 
 /** Les sorties du jeu. */
 export interface Outputs {
+  /** Une partie s'ouvre, change de statut ou se termine. */
+  sessionChanged(): void
   /** L'état a changé : recalculer et envoyer la vue de chaque rôle. */
   pushViews(): void
   /** L'état a changé : recalculer les pages regardées et envoyer celles qui ont changé. */

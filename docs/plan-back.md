@@ -17,23 +17,28 @@
 | Connexion des tablettes par mot de passe de rôle, `config.yaml` (étape 1) | ✅ testé, essayé sur un vrai serveur |
 | Pages servies selon le rôle, filtre `visible` complet (étape 2) | ✅ testé, essayé sur un vrai serveur |
 | Actions des joueurs (`cmd`) et pages qui changent en direct (étape 3) | ✅ testé, essayé sur un vrai serveur |
-| Déroulé en YAML, vues, MJ, journal | ❌ étapes 4 à 7 |
+| Back-office du MJ : compte, portail `/backoffice`, charger un scénario, code de partie, lancer / pause / fin (étape 4) | ✅ testé, essayé sur un vrai serveur |
+| Scénario Carbona (red team) jouable pour les essais : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à l'étape 5 |
+| Déroulé en YAML, vues par rôle, tableau de bord du MJ, journal | ❌ étapes 5 à 7 |
 
 **Commandes utiles**
 
 ```bash
 npm test                                   # tous les tests du serveur
 npm run demo                               # une partie jouée dans le terminal
-npm run dev:server                         # le serveur seul, sans partie lancée
-npm run dev:demo                           # shared + serveur avec une partie de démo + front
-npm run tablette -w @escape/server -- ops123          # une fausse tablette (mot de passe d'un rôle)
+npm run dev:server                         # le serveur seul : le MJ ouvre une partie depuis /backoffice
+npm run dev:demo                           # idem, avec une partie de démo déjà lancée (code DEMO)
+npm run mj -w @escape/server -- etat                  # faux MJ : état du back-office
+npm run mj -w @escape/server -- charger demo "Les Requins"   # ouvrir une partie (affiche le code)
+npm run mj -w @escape/server -- lancer                # lancer (aussi : pause, reprendre, terminer)
+npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette (code DEMO par défaut)
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
 npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
 npm run tablette -w @escape/server -- master123 --cmd mailDavid.send                 # envoyer une action
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : l'option `--demo` (`npm run dev:demo`), qui ouvre et lance une partie de démonstration au démarrage, en attendant que le MJ puisse le faire (étape 6) ; sans elle, les tablettes se connectent et lisent les pages, mais toute action est refusée (« Aucune partie en cours ») ; `server/src/scenarios/demo.ts` (étape 4), les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
+**Encore provisoire dans le code** : les déroulés en TypeScript de `server/src/scenarios/` (`demo.ts`, `redTeam.ts`, déclarés dans `scenarios/index.ts` ; remplacés par scenario.yaml à l'étape 5), les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
 
 ---
 
@@ -54,9 +59,9 @@ Pour chaque étape : **le but**, **ce qu'on ajoute** (module par module), et **t
 | 1 | Connexion par mot de passe de rôle | une tablette reçoit son rôle |
 | 2 | Une page servie | une tablette ouvre une page selon son rôle |
 | 3 | Une page qui change | un post apparaît chez les ops quand le master agit |
-| 4 | Le déroulé en YAML | le scénario de démo n'est plus du code |
-| 5 | Les vues par rôle | chaque tablette reçoit son bureau |
-| 6 | Le module `gm` | le MJ pilote la partie |
+| 4 | Le back-office : le MJ ouvre les parties | le MJ charge un scénario, les joueurs rejoignent avec un code |
+| 5 | Le déroulé en YAML | le scénario de démo n'est plus du code |
+| 6 | Les vues par rôle et le tableau de bord du MJ | chaque tablette reçoit son bureau ; le MJ voit tout |
 | 7 | Le journal et les indices | journal joueur, indices du MJ |
 | 8 | Le temps | un compte à rebours déclenche une suite |
 | 9 | La recherche | le faux Google répond, sans exiger le mot-clé exact |
@@ -65,7 +70,7 @@ Pour chaque étape : **le but**, **ce qu'on ajoute** (module par module), et **t
 | 12 | Finitions | plus rien de provisoire |
 
 Le **front** peut se brancher dès la fin de l'étape 3.
-Le **raccordement IoT** (étape 10) peut avancer en parallèle dès la fin de l'étape 4.
+Le **raccordement IoT** (étape 10) peut avancer en parallèle dès maintenant.
 
 ---
 
@@ -173,13 +178,40 @@ activite:
 - `mailDavid.snet` (faute de frappe) dans une page empêche le démarrage ;
 - tests : `fired` dans la timeline, et une page qui change quand `fired` change (le filtre lui-même est déjà testé).
 
-**Réalisé** : `fired` dans l'état de la timeline (l'état devient `{ nodes, fired }`) et `Engine.outputs()` ; type de nœud `MailThread` et nœud `mailDavid` dans `demo.ts` ; la session utilise le vrai `fired` et appelle `pagesChanged()` après chaque changement ; `checkPageReferences` vérifie au démarrage chaque `after` / `before` des pages ; `connections` : `cmd`, `page:unwatch`, suivi des pages regardées, `page:update` (`{ url, page }`, `page: null` si elle n'est plus visible) seulement si la page a changé ; type partagé `PageUpdate` ; options `--cmd` et affichage des mises à jour dans la fausse tablette ; une scène de plus dans `check-docker.sh`. **Provisoire** : sans MJ pour lancer la partie (étape 6), l'option `--demo` (`npm run dev:demo`, ou `DEMO_SESSION=1`) ouvre et lance une partie de démonstration au démarrage. Elle n'est jamais activée dans `docker-compose.yml` ; seul le contrôle Docker l'active, via `scripts/compose.check.yml`.
+**Réalisé** : `fired` dans l'état de la timeline (l'état devient `{ nodes, fired }`) et `Engine.outputs()` ; type de nœud `MailThread` et nœud `mailDavid` dans `demo.ts` ; la session utilise le vrai `fired` et appelle `pagesChanged()` après chaque changement ; `checkPageReferences` vérifie au démarrage chaque `after` / `before` des pages ; `connections` : `cmd`, `page:unwatch`, suivi des pages regardées, `page:update` (`{ url, page }`, `page: null` si elle n'est plus visible) seulement si la page a changé ; type partagé `PageUpdate` ; options `--cmd` et affichage des mises à jour dans la fausse tablette ; une scène de plus dans `check-docker.sh`. Pendant cette étape, l'option `--demo` lançait une partie sans MJ ; depuis l'étape 4, c'est le MJ qui ouvre les parties depuis le back-office, et `--demo` ne sert plus qu'aux essais rapides (code `DEMO`).
 
 ---
 
-### Étape 4 : le déroulé en YAML
+### Étape 4 : le back-office, le MJ ouvre les parties ✅ faite
 
-**But** : `scenarios/demo/scenario.yaml` remplace `server/src/scenarios/demo.ts`. Le moteur prend tout son scénario dans le dossier, et le code ne contient plus aucun nom de rôle.
+**But** : sans partie, personne ne joue. Le MJ se connecte à **son propre portail** (`/backoffice`), **charge un scénario**, ce qui ouvre une partie avec un **code de 4 caractères** ; les joueurs la rejoignent avec ce code et le mot de passe de leur rôle (`config.yaml` du scénario) ; le MJ lance, met en pause, termine.
+
+```
+ MJ (/backoffice)                    Serveur                                   Tablettes
+ identifiant mj + mot de passe ────► backoffice : compte vérifié
+ « charger demo, Les Requins » ────► session.create → games.load('demo')
+                                     (config, pages, déroulé vérifiés)
+                ◄── « partie ouverte, code K7QX »
+                                                                    ◄──── K7QX + mot de passe ops
+                                     connections : places du scénario ────► welcome (salle d'attente)
+ « lancer » ───────────────────────► session.start                          les actions sont acceptées
+ « terminer » ─────────────────────► session.end ──── partie:terminee ────► retour à la connexion
+```
+
+| Où | Ce qui a été fait |
+|---|---|
+| `backoffice` (nouveau module) | Compte du MJ : identifiant `mj`, mot de passe `GM_PASSWORD` du `.env`, obligatoire (jamais dans les logs). Namespace `/backoffice` à part : connexion (mot de passe ou jeton), `bo:charger`, `bo:lancer`, `bo:pause`, `bo:reprendre`, `bo:terminer`, état `bo:etat` (scénarios, partie, tablettes connectées). |
+| `session` | Une partie naît du chargement d'un scénario (`createGameLoader` : liste des dossiers de `SCENARIOS_DIR`, vérification au chargement) ; code de partie sans caractères ambigus ; nouvelle sortie `sessionChanged()`. Un scénario invalide est signalé (logs, back-office) et ne peut pas être chargé, sans empêcher le serveur de démarrer. |
+| `connections` | Connexion par **code + mot de passe** ; `partie:etat` (statut, places par rôle) envoyé à toutes les tablettes à chaque changement ; places recréées à chaque partie à partir de sa `config.yaml` ; à la fin de la partie, `partie:terminee` puis déconnexion, et les jetons ne valent plus. |
+| `shared` | `SessionInfo` (`code`, `scenarioId`, `scenarioTitle`), `AuthPayload` avec `code`, `PartieTerminee`, types du back-office. |
+| front | Écran de connexion avec le code ; **salle d'attente** (une silhouette par place, grise puis bleue pour un master, verte pour une ops) ; back-office minimal sur `/backoffice` (connexion du MJ, choix du scénario, invalides grisés avec leurs erreurs, code affiché en grand, lancer / pause / reprendre / terminer, mêmes silhouettes). |
+| outils | Faux MJ (`npm run mj`), fausse tablette avec `--code` ; le contrôle Docker joue le vrai parcours (le MJ charge `demo`, lance, puis les tablettes rejoignent avec le code). L'option `--demo` ne sert plus qu'aux essais rapides (code `DEMO`). |
+
+---
+
+### Étape 5 : le déroulé en YAML
+
+**But** : le `scenario.yaml` de chaque dossier remplace les déroulés de `server/src/scenarios/` (`demo.ts`, `redTeam.ts` et leur liste `index.ts`). Le moteur prend tout son scénario dans le dossier, et le code ne contient plus aucun nom de rôle.
 
 | Où | Ce qu'on ajoute |
 |---|---|
@@ -191,43 +223,29 @@ activite:
 | `index.ts`, `scripts/demo.ts`, tests | Charger le dossier au lieu d'importer `demo.ts`. |
 
 **Terminé quand**
-- `server/src/scenarios/demo.ts` est supprimé ; les étapes 1 à 3 et `npm run demo` marchent avec le YAML ;
+- `server/src/scenarios/` est supprimé ; les étapes 1 à 4 et `npm run demo` marchent avec le YAML ;
 - ajouter un rôle `hacker` dans `config.yaml` et l'utiliser dans une page marche sans toucher au code ;
-- une faute dans `scenario.yaml` (type inconnu, config incomplète, lien cassé, rôle inconnu) empêche le démarrage.
+- une faute dans `scenario.yaml` (type inconnu, config incomplète, lien cassé, rôle inconnu) rend le scénario invalide, avec un message clair dans le back-office.
 
 ---
 
-### Étape 5 : les vues par rôle
+### Étape 6 : les vues par rôle et le tableau de bord du MJ
 
-**But** : à la connexion puis après chaque action, chaque tablette reçoit sa vue : son écran et les nœuds (applications, champs) qu'elle a le droit de voir.
+**But** : chaque tablette reçoit sa vue (son écran, les nœuds qu'elle a le droit de voir), à la connexion puis après chaque action. Le MJ, dans le back-office, voit tout le scénario et peut se mettre à la place d'un rôle.
 
 | Où | Ce qu'on ajoute |
 |---|---|
-| `views` | `view(nœuds, rôle, fired)` : déplacée depuis le moteur (`engine.view`), avec le filtre `visible` et l'`ecran` du rôle. |
-| `timeline`, `session` | Supprimer les cas `if (role === 'gm')` (`engine.view`, `viewFor`) : la vue du MJ sera faite par `gm`. |
+| `views` | `view(nœuds, rôle, fired)` : déplacée depuis le moteur (`engine.view`), avec le filtre `visible` et l'`ecran` du rôle. `explain(page, fired)` : pour chaque partie d'une page, qui la voit maintenant et sous quelle condition (générique, sans notion de MJ). |
+| `timeline`, `session` | Supprimer les cas `if (role === 'gm')` (`engine.view`, `viewFor`) : la vue du MJ est faite par `backoffice`. |
 | `connections` | Envoyer `view` à la connexion, puis à chaque salle sur `pushViews()`. |
-
-**Terminé quand** : master et ops reçoivent des vues différentes ; après le bon code d'alarme, seule la vue du master contient la session de Maël.
-
----
-
-### Étape 6 : le module `gm`
-
-**But** : le MJ se connecte avec `GM_PASSWORD`, pilote la session et reçoit son tableau de bord.
-
-| Où | Ce qu'on ajoute |
-|---|---|
-| `.env`, `.env.example` | `GM_PASSWORD`. |
-| `gm` (nouveau) | `isGm(motDePasse)` ; validation des commandes MJ ; `dashboard(…)` ; `seeAs(rôle, …)` (exactement ce que voit ce rôle). |
-| `views` | `explain(page, fired)` : pour chaque partie d'une page, qui la voit maintenant et sous quelle condition. Générique, sans notion de MJ. |
-| `session` | `authenticate(motDePasse)` : `gm` d'abord, puis les rôles. Transmettre à `gm` ce dont il a besoin. Tracer chaque commande du MJ. |
-| `connections` | Le MJ dans la salle `gm`. `gm:create`, `start`, `pause`, `resume`, `end`, `force`, `seeAs`, refusés hors connexion MJ. `gm:dashboard` après chaque changement. |
+| `backoffice` | Tableau de bord (état des nœuds, `fired`, pages avec code couleur via `explain`) ; `bo:seeAs` (exactement ce que voit un rôle) ; `bo:force` (déclencher n'importe quelle entrée, tracé dans le journal). |
+| front | Le bureau construit à partir de la vue ; le tableau de bord dans le back-office. |
 
 **Terminé quand**
-- une partie complète se joue avec trois fausses tablettes (MJ, master, ops) ; sans partie lancée, les joueurs reçoivent une vue vide ;
-- une ops qui envoie `gm:start` est refusée ;
-- `gm:seeAs { role: 'ops' }` renvoie exactement ce que reçoit une ops ;
-- le tableau de bord montre le post de David « à venir après `mailDavid.sent` », puis « visible ».
+- master et ops reçoivent des vues différentes ; après le bon code d'alarme, seule la vue du master contient la session de Maël ;
+- `bo:seeAs { role: 'ops' }` renvoie exactement ce que reçoit une ops ;
+- le tableau de bord montre le post de David « à venir après `mailDavid.sent` », puis « visible » ;
+- `bo:force` sur `alarmPanel.solved` fait avancer la partie, et c'est tracé.
 
 ---
 
@@ -243,8 +261,8 @@ activite:
 | `persistence` | `appendJournal` à la place de `appendTrace`. |
 | `views` | `journalFor(entrées, rôle, tablette)`. |
 | `scenario-loader` | Lire `indices/*.yml` ; vérifier `journal:` et les indices (type, rôles, sorties citées dans `utile`). |
-| `gm` | `indice(…)` : indice préparé (éventuellement modifié) ou écrit à la main ; vérifier type et destinataires ; calculer `utile`. |
-| `connections` | `journal` à la connexion ; `journal:add` aux seules tablettes concernées (rôle ou tablette précise, retrouvée par son jeton) ; `gm:indice` réservé au MJ. |
+| `backoffice` | `indice(…)` : indice préparé (éventuellement modifié) ou écrit à la main ; vérifier type et destinataires ; calculer `utile`. |
+| `connections` | `journal` à la connexion ; `journal:add` aux seules tablettes concernées (rôle ou tablette précise, retrouvée par son jeton) ; `bo:indice` arrive par le back-office (réservé au MJ). |
 
 **Terminé quand**
 - le bon code d'alarme écrit « Alarme désactivée à … » chez le master et les ops, affiché à l'écran ; une entrée `notifier: false` n'apparaît que dans le journal ;
@@ -262,7 +280,7 @@ activite:
 |---|---|
 | `timeline/nodes` | `Timer` (entrées `start`, `stop` ; sortie `elapsed`) et `Delay`. Ils produisent un effet `schedule` ; la timeline n'appelle jamais `setTimeout`. |
 | `session` | Programmer les délais demandés, réinjecter l'action à l'expiration (acteur `timer`), les suspendre pendant la pause, les reprendre après un redémarrage. |
-| `gm` | Le temps restant de chaque compte à rebours dans le tableau de bord. |
+| `backoffice` | Le temps restant de chaque compte à rebours dans le tableau de bord. |
 
 **Terminé quand** : un `Timer` de démonstration déclenche sa sortie au bon moment ; la pause le suspend ; tests avec une horloge simulée (sans attendre réellement).
 
@@ -294,7 +312,7 @@ activite:
 |---|---|
 | `index.ts` / `session` | Brancher `cue()` sur `IotPort.cue` ; donner au gateway le vrai id de session et l'état désiré (à la place des valeurs temporaires). |
 | `timeline/nodes` | Les nœuds alimentés par le clavier (`onCode` → `PasswordLock`, acteur `iot`) et par la porte (`onDoor`). |
-| `gm` | L'état du gateway (`getSnapshot`) dans le tableau de bord. |
+| `backoffice` | L'état du gateway (`getSnapshot`) dans le tableau de bord. |
 
 **Terminé quand** : avec `iot-gateway` et ses devices factices, le bon code au clavier fait avancer la timeline et l'alarme coupée joue le cue `alarm-off`.
 

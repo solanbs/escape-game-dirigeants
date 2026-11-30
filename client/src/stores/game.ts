@@ -1,7 +1,6 @@
 import { reactive } from 'vue'
 import { SOCKET_EVENTS } from '@escape/shared'
-import { api } from '@/services/api'
-import { socket } from '@/services/socket'
+import { socket } from '@/network/socket'
 
 /**
  * État de jeu côté front.
@@ -12,7 +11,6 @@ import { socket } from '@/services/socket'
  */
 export const game = reactive({
   connected: false,
-  lastMessage: '',
   events: [] as string[],
 })
 
@@ -43,17 +41,5 @@ export function connect() {
     log(`indice : ${text}`)
   })
 
-  socket.connect()
-}
-
-/** Bouton de démonstration : envoie une réponse que le serveur connaît. */
-export async function testAnswer() {
-  try {
-    const result = await api.answer({ teamId: 'demo', puzzleId: 'puzzle-1', value: 'admin' })
-    game.lastMessage = result.message
-    if (!result.ok) log(result.message)
-  } catch (error) {
-    game.lastMessage = 'API injoignable'
-    log(String(error))
-  }
+  // La connexion elle-même (mot de passe, jeton) est ouverte par network/connexion.ts.
 }

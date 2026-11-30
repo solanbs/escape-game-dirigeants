@@ -11,13 +11,12 @@ import { pinoHttp } from 'pino-http'
 import { Server } from 'socket.io'
 import type { IotDesiredState } from '@escape/shared/iot'
 import { logger } from './logger.js'
-import { attachConnections, createSeats, type Connections } from './modules/connections/index.js'
+import { attachBackoffice, createGmAccount, GmAccountError, type Backoffice, type GmAccount } from './modules/backoffice/index.js'
+import { attachConnections, type Connections } from './modules/connections/index.js'
 import { createIot } from './modules/iot/index.js'
 import { MemorySessionRepo } from './modules/persistence/index.js'
-import { checkPageReferences, loadScenario, ScenarioError, type LoadedScenario } from './modules/scenario-loader/index.js'
-import { SessionManager } from './modules/session/index.js'
-import { createEngine, registry, type Engine } from './modules/timeline/index.js'
-import { demoScenario } from './scenarios/demo.js'
+import { createGameLoader, SessionManager } from './modules/session/index.js'
+import { deroules } from './scenarios/index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 /** Racine du dépôt (le même chemin depuis server/src en dev et server/dist en prod). */
@@ -28,59 +27,72 @@ const PORT = Number(process.env.PORT ?? 3000)
 const isProd = process.env.NODE_ENV === 'production'
 
 // ---------------------------------------------------------------------------
-// Dossier de scénario : lu et vérifié avant tout le reste.
-// Une erreur dans un fichier → le serveur refuse de démarrer, avec le fichier à corriger.
+// Les scénarios : un dossier par scénario dans SCENARIOS_DIR (défaut : scenarios/).
+// Le MJ en charge un depuis le back-office. Un scénario invalide ne bloque pas
+// le serveur : il est signalé ici et dans le back-office, et ne peut pas être chargé.
 // ---------------------------------------------------------------------------
 
-const scenarioDirSetting = process.env.SCENARIO_DIR ?? 'scenarios/demo'
-const scenarioDir = isAbsolute(scenarioDirSetting) ? scenarioDirSetting : join(repoRoot, scenarioDirSetting)
+const resolveFromRoot = (path: string) => (isAbsolute(path) ? path : join(repoRoot, path))
+const scenariosDir = resolveFromRoot(process.env.SCENARIOS_DIR ?? 'scenarios')
 
-let scenario: LoadedScenario
-let engine: Engine
+// Le déroulé (nœuds + liens) de chaque scénario, en TypeScript jusqu'à scenario.yaml (étape 5).
+const games = createGameLoader(scenariosDir, deroules)
+
+const catalogue = games.list()
+for (const s of catalogue.filter((s) => !s.valide)) {
+  logger.warn({ scenario: s.id, erreurs: s.erreurs }, 'scénario invalide : il ne pourra pas être chargé')
+}
+logger.info({ dossier: scenariosDir, valides: catalogue.filter((s) => s.valide).map((s) => s.id) }, 'scénarios disponibles')
+
+// ---------------------------------------------------------------------------
+// Le compte du MJ (back-office) : GM_PASSWORD dans le .env, obligatoire.
+// ---------------------------------------------------------------------------
+
+let account: GmAccount
 try {
-  scenario = loadScenario(scenarioDir)
-  // Le déroulé vient encore de scenarios/demo.ts (remplacé par scenario.yaml à l'étape 4).
-  engine = createEngine(demoScenario, registry)
-  checkPageReferences(scenario.pages, engine.outputs())
+  account = createGmAccount(process.env.GM_PASSWORD)
 } catch (err) {
-  if (!(err instanceof ScenarioError)) throw err
-  logger.fatal(`scénario invalide, démarrage annulé\n${err.message}`)
+  if (!(err instanceof GmAccountError)) throw err
+  logger.fatal(`${err.message} — démarrage annulé`)
   process.exit(1)
 }
-const { config, pages } = scenario
-logger.info({ scenario: scenarioDir, roles: Object.keys(config.roles), pages: pages.length }, 'scénario chargé')
 
 // ---------------------------------------------------------------------------
 // Le point central : la session.
+// connections et backoffice sont créés plus bas (ils ont besoin de la session) :
+// les sorties de la session y renvoient.
 // ---------------------------------------------------------------------------
 
-// connections est créé plus bas (il a besoin de la session) : les sorties y renvoient.
 let connections: Connections | undefined
+let backoffice: Backoffice | undefined
 
 const session = new SessionManager({
-  engine,
+  games,
   repo: new MemorySessionRepo(),
-  // Sorties branchées au fil des étapes (vues : 5, journal : 7, IoT : 10).
+  // Sorties branchées au fil des étapes (vues : 6, journal : 7, IoT : 10).
   outputs: {
+    sessionChanged: () => {
+      connections?.sessionChanged()
+      backoffice?.refresh()
+    },
     pushViews() {},
     pagesChanged: () => connections?.pagesChanged(),
     notify() {},
     cue() {},
   },
   log: logger,
-  pages,
 })
 
-// Option de développement : `--demo` (ou DEMO_SESSION=1) ouvre et lance une
-// partie de démonstration au démarrage. Sans MJ (module gm, étape 6), c'est le
-// seul moyen de jouer des actions. Jamais activée dans docker-compose.yml.
+// Option de développement : `--demo` (ou DEMO_SESSION=1) charge le scénario
+// « demo » au démarrage, avec le code DEMO, et lance la partie, sans passer
+// par le back-office. Pour les essais rapides ; jamais dans docker-compose.yml.
 const demo = process.argv.includes('--demo') || process.env.DEMO_SESSION === '1'
-if (demo && (!session.info || session.info.status === 'ended')) {
-  session.create('Équipe de démonstration')
+if (demo && !session.isOpen) {
+  session.create('Équipe de démonstration', 'demo', { code: 'DEMO' })
   session.start()
-  logger.info('mode démo : partie de démonstration ouverte et lancée (en attendant le module gm, étape 6)')
-} else if (!session.info) {
-  logger.info('aucune partie en cours : les tablettes peuvent se connecter et lire les pages, pas encore agir (lancer avec --demo pour une partie de démonstration)')
+  logger.info('mode démo : partie de démonstration ouverte et lancée, code DEMO')
+} else if (!session.isOpen) {
+  logger.info('aucune partie ouverte : le MJ en ouvre une depuis le back-office (/backoffice)')
 }
 
 // ---------------------------------------------------------------------------
@@ -122,13 +134,19 @@ app.get('/api/ping', (_req, res) => {
 
 // ---------------------------------------------------------------------------
 // Temps réel (Socket.IO) + modules
-// Namespace principal : les tablettes (connections). Namespace /iot : le gateway (iot).
+// Namespace principal : les tablettes (connections). /backoffice : le MJ. /iot : le gateway.
 // ---------------------------------------------------------------------------
 
 const httpServer = createServer(app)
 const io = new Server(httpServer)
 
-connections = attachConnections(io, { config, seats: createSeats(config), session, log: logger })
+connections = attachConnections(io, { session, log: logger, onTabletsChanged: () => backoffice?.refresh() })
+backoffice = attachBackoffice(io.of('/backoffice'), {
+  account,
+  session,
+  roles: () => connections?.places() ?? {},
+  log: logger,
+})
 
 const iot = createIot(io, {
   getDesiredState: () => desiredState,

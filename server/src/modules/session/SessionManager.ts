@@ -1,58 +1,73 @@
 /**
- * Chef d'orchestre d'une partie.
+ * Le point central : une partie, de son ouverture à sa fin.
  *
- * - garde la session courante (une seule à la fois) et son cycle de vie ;
- * - refuse les actions des joueurs si la partie n'est pas en cours ;
+ * - une partie naît quand le MJ charge un scénario (back-office) : elle reçoit
+ *   un code de 4 caractères que les joueurs saisissent pour la rejoindre ;
+ * - garde la partie courante (une seule à la fois) et son cycle de vie ;
+ * - refuse les actions des joueurs si la partie n'est pas lancée ;
  * - appelle le moteur, sauvegarde, journalise ;
  * - transmet les effets du moteur aux sorties (tablettes, IoT…).
  *
- * Toutes les entrées du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
+ * Toutes les actions du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
-import type { PageView, Role, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
-import type { PageDef } from '../scenario-loader/index.js'
+import type { PageView, Role, ScenarioSummary, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
+import { ScenarioError, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
-import type { Effect, Engine, EngineInput, InputResult } from '../timeline/index.js'
+import type { Effect, EngineInput, InputResult } from '../timeline/index.js'
 import { page as pageFor } from '../views/index.js'
+import type { GameLoader, LoadedGame } from './games.js'
 import type { Outputs, Session, SessionRepo } from './ports.js'
-import { makeSessionId } from './sessionId.js'
+import { makeGameCode, makeSessionId } from './sessionId.js'
 
 /** Erreur « normale » (mauvais usage), à renvoyer telle quelle au MJ. */
 export class GameError extends Error {}
 
 export type SessionDeps = {
-  engine: Engine
+  /** Les scénarios disponibles et leur chargement. */
+  games: GameLoader
   repo: SessionRepo
   outputs: Outputs
   log: Logger
-  /** Pages du scénario (scenario-loader). */
-  pages?: readonly PageDef[]
   /** Horloge, remplaçable dans les tests. */
   now?: () => Date
+  /** Générateur de code de partie, remplaçable dans les tests. */
+  newCode?: () => string
 }
 
 export class SessionManager {
-  private session: Session | null
+  private session: Session | null = null
+  /** Le scénario chargé pour la partie courante. */
+  private game: LoadedGame | null = null
   private log: Logger
-  private readonly engine: Engine
+  private readonly games: GameLoader
   private readonly repo: SessionRepo
   private readonly out: Outputs
   private readonly baseLog: Logger
-  private readonly pages: readonly PageDef[]
   private readonly now: () => Date
+  private readonly newCode: () => string
 
   constructor(deps: SessionDeps) {
-    this.engine = deps.engine
+    this.games = deps.games
     this.repo = deps.repo
     this.out = deps.outputs
     this.baseLog = deps.log
-    this.pages = deps.pages ?? []
+    this.log = deps.log
     this.now = deps.now ?? (() => new Date())
+    this.newCode = deps.newCode ?? makeGameCode
 
-    // Reprise après redémarrage du serveur.
-    this.session = this.repo.loadActive()
-    this.log = this.session ? this.sessionLog(this.session) : this.baseLog
-    if (this.session) this.log.info({ status: this.session.status }, 'session reprise')
+    // Reprise après redémarrage du serveur : on recharge le scénario de la partie.
+    const saved = this.repo.loadActive()
+    if (saved) {
+      try {
+        this.game = this.games.load(saved.scenarioId)
+        this.session = saved
+        this.log = this.sessionLog(saved)
+        this.log.info({ status: saved.status }, 'partie reprise')
+      } catch (err) {
+        this.baseLog.error({ err, session: saved.id }, 'partie non reprise : son scénario ne se charge plus')
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -65,58 +80,100 @@ export class SessionManager {
     return info
   }
 
-  /**
-   * La page `url` pour ce rôle, filtrée par `visible` (module views),
-   * ou `null` si elle n'existe pas ou n'est pas visible.
-   */
-  page(role: string, url: string): PageView | null {
-    return pageFor(this.pages, role, url, this.fired())
+  /** Une partie est-elle ouverte (en attente, lancée ou en pause) ? */
+  get isOpen(): boolean {
+    return this.session !== null && this.session.status !== 'ended'
   }
 
-  /** Sorties déclenchées depuis le début de la partie (vide sans partie). */
-  private fired(): readonly string[] {
-    return this.session?.state.fired ?? []
+  /** La config des rôles du scénario de la partie ouverte (mots de passe, places), ou null. */
+  get config(): ScenarioConfig | null {
+    return this.isOpen ? this.game!.config : null
+  }
+
+  /** Les scénarios que le MJ peut charger. */
+  scenarios(): ScenarioSummary[] {
+    return this.games.list()
+  }
+
+  /**
+   * La page `url` pour ce rôle, filtrée par `visible` (module views),
+   * ou `null` si elle n'existe pas, n'est pas visible, ou s'il n'y a pas de partie.
+   */
+  page(role: string, url: string): PageView | null {
+    if (!this.isOpen) return null
+    return pageFor(this.game!.pages, role, url, this.session!.state.fired)
   }
 
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */
   viewFor(role: Role): ViewState {
     const s = this.session
-    const visible = s && (role === 'gm' || s.status === 'running' || s.status === 'paused')
+    const visible = this.isOpen && (role === 'gm' || s!.status === 'running' || s!.status === 'paused')
     return {
       role,
       session: this.info,
-      nodes: visible ? this.engine.view(s.state, role) : [],
+      nodes: visible ? this.game!.engine.view(s!.state, role) : [],
     }
   }
 
   // -------------------------------------------------------------------------
-  // Cycle de vie (commandes du MJ)
+  // Cycle de vie (commandes du MJ, depuis le back-office)
   // -------------------------------------------------------------------------
 
-  create(teamName: string): SessionInfo {
+  /**
+   * Charge un scénario et ouvre une partie (en attente). Les joueurs peuvent
+   * se connecter avec le code ; ils pourront agir une fois la partie lancée.
+   * `options.code` impose le code (partie de démonstration, tests).
+   */
+  create(teamName: string, scenarioId: string, options: { code?: string } = {}): SessionInfo {
     const name = teamName.trim()
     if (!name) throw new GameError("Nom d'équipe requis")
-    if (this.session && this.session.status !== 'ended') {
-      throw new GameError(`Une partie est déjà ouverte (${this.session.id}), terminez-la d'abord`)
+    if (this.isOpen) {
+      throw new GameError(`Une partie est déjà ouverte (code ${this.session!.code}), terminez-la d'abord`)
+    }
+
+    let game: LoadedGame
+    try {
+      game = this.games.load(scenarioId)
+    } catch (err) {
+      if (err instanceof ScenarioError) throw new GameError(`Scénario « ${scenarioId} » invalide :\n${err.message}`)
+      throw err
     }
 
     const now = this.now()
+    this.game = game
     this.session = {
       id: makeSessionId(now, name),
       teamName: name,
       status: 'lobby',
+      code: options.code ?? this.newCode(),
+      scenarioId: game.scenarioId,
+      scenarioTitle: game.title,
       createdAt: now.getTime(),
       startedAt: null,
       endedAt: null,
-      state: this.engine.init(),
+      state: game.engine.init(),
     }
     this.log = this.sessionLog(this.session)
-    this.log.info({ scenario: this.engine.scenario.id }, 'session créée')
-    this.commit()
+    this.log.info({ scenario: game.scenarioId, code: this.session.code }, 'partie ouverte')
+    this.commit(true)
     return this.info!
   }
 
+  /**
+   * Lance la partie. Le scénario est revérifié : s'il a été modifié depuis son
+   * chargement et qu'il est devenu invalide, on ne lance pas.
+   */
   start() {
+    if (this.session?.status === 'lobby') {
+      try {
+        this.games.load(this.session.scenarioId)
+      } catch (err) {
+        if (err instanceof ScenarioError) {
+          throw new GameError(`Scénario « ${this.session.scenarioId} » devenu invalide, partie non lancée :\n${err.message}`)
+        }
+        throw err
+      }
+    }
     this.transition(['lobby'], 'running')
   }
 
@@ -138,7 +195,7 @@ export class SessionManager {
 
   dispatch(input: EngineInput): InputResult {
     const s = this.session
-    if (!s || s.status === 'ended') return { ok: false, message: 'Aucune partie en cours' }
+    if (!s || !this.isOpen) return { ok: false, message: 'Aucune partie en cours' }
 
     // Le MJ peut agir à tout moment, les autres seulement pendant la partie.
     if (s.status !== 'running' && input.from.kind !== 'gm') {
@@ -147,7 +204,7 @@ export class SessionManager {
 
     let run
     try {
-      run = this.engine.run(s.state, input)
+      run = this.game!.engine.run(s.state, input)
     } catch (err) {
       // Bug de scénario ou de type de nœud : on annule l'action, l'état reste intact.
       this.log.error({ err, input }, 'erreur du moteur, action annulée')
@@ -169,7 +226,7 @@ export class SessionManager {
     s.state = run.state
     this.repo.appendTrace(s.id, this.now().getTime(), run.trace)
     for (const effect of run.effects) this.apply(effect)
-    this.commit()
+    this.commit(false)
 
     return run.result
   }
@@ -189,7 +246,7 @@ export class SessionManager {
 
   private transition(from: SessionStatus[], to: SessionStatus) {
     const s = this.session
-    if (!s) throw new GameError('Aucune session')
+    if (!s) throw new GameError('Aucune partie ouverte')
     if (!from.includes(s.status)) {
       throw new GameError(`Impossible de passer de « ${s.status} » à « ${to} »`)
     }
@@ -199,12 +256,16 @@ export class SessionManager {
     if (to === 'ended') s.endedAt = this.now().getTime()
 
     this.log.info({ status: to }, 'changement de statut')
-    this.commit()
+    this.commit(true)
   }
 
-  /** Sauvegarde + envoi des nouvelles vues et pages. */
-  private commit() {
+  /**
+   * Sauvegarde + envoi des nouvelles vues et pages.
+   * `lifecycle` : la partie s'ouvre, change de statut ou se termine.
+   */
+  private commit(lifecycle: boolean) {
     if (this.session) this.repo.save(this.session)
+    if (lifecycle) this.out.sessionChanged()
     this.out.pushViews()
     this.out.pagesChanged()
   }

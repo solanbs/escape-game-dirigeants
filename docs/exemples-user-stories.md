@@ -4,7 +4,7 @@
 > pour montrer comment les modules de [architecture.md](./architecture.md) travaillent ensemble.
 >
 > - **Cas simple** : le master coupe l'alarme. Tout passe par des mécanismes généraux du moteur.
-> - **Cas plus difficile** : le MJ envoie un indice. Il fait intervenir le module `gm` et le journal.
+> - **Cas plus difficile** : le MJ envoie un indice. Il fait intervenir le module `backoffice` et le journal.
 >
 > Les numéros d'étape renvoient à [plan-back.md](./plan-back.md).
 
@@ -254,7 +254,7 @@ export type ScenarioData = { texte: string }
    « tous les joueurs », notifié,
    envoie
         │
-        │  network/ envoie 'gm:indice'
+        │  network/ envoie 'bo:indice'
         ▼
  ──────────────────────────► ② connections
    { indice: 'alarme-1',        la connexion est-elle celle du MJ ?
@@ -264,11 +264,11 @@ export type ScenarioData = { texte: string }
                                        │
                                        ▼
                               ③ session
-                                 transmet au module gm, avec ce dont il a besoin
+                                 transmet au module backoffice, avec ce dont il a besoin
                                  (indices chargés, rôles de config.yaml, tablettes connectées)
                                        │
                                        ▼
-                              ④ gm
+                              ④ backoffice
                                  retrouve « alarme-1 », applique les modifications du MJ
                                  vérifie : le type existe ? les destinataires existent ?
                                  construit l'entrée :
@@ -308,13 +308,13 @@ export type ScenarioData = { texte: string }
 
 ```jsonc
 // ① console MJ → serveur : un indice préparé, modifié
-"gm:indice" { "indice": "alarme-1",
+"bo:indice" { "indice": "alarme-1",
               "pour": { "tous": true },                // ou { "roles": ["ops"] } ou { "tablette": "<id>" }
               "notifier": true,
               "data": { "texte": "Les codes d'usine sont dans le guide de mise en service. Cherchez SuperSecure." } }
 
 // ou un message écrit à la main, sans indice préparé
-"gm:indice" { "type": "message", "pour": { "roles": ["master"] }, "notifier": true,
+"bo:indice" { "type": "message", "pour": { "roles": ["master"] }, "notifier": true,
               "data": { "de": "Le commanditaire", "texte": "Vous avez 10 minutes avant l'arrivée de l'agent." } }
 
 // réponse directe au MJ
@@ -332,12 +332,12 @@ export type ScenarioData = { texte: string }
 
 | Module | Son travail dans cette histoire | Étape du plan |
 |---|---|---|
-| front console MJ | afficher les indices (mis en avant selon `utile`), éditer, choisir destinataires et `notifier`, envoyer `gm:indice` | front |
+| front console MJ | afficher les indices (mis en avant selon `utile`), éditer, choisir destinataires et `notifier`, envoyer `bo:indice` | front |
 | front fenêtre Journal + `journal/` | un template par type d'entrée (`indice`, `message`, `scenario`), choisi par un registre, comme pour les pages ; affichage à l'écran si `notifier` | front |
 | `scenario-loader` | lire `indices/*.yml` ; vérifier le type, les rôles de `pour`, les sorties citées dans `utile` | 7 |
-| `connections` | refuser `gm:indice` hors connexion MJ ; livrer à tous, à un rôle ou à une tablette précise ; envoyer le journal complet à la (re)connexion | 7 |
-| `session` | transmettre à `gm` ; écrire dans le journal ; sauvegarder | 7 |
-| `gm` | retrouver l'indice, appliquer les modifications, vérifier type et destinataires, construire l'entrée ; calculer `utile` pour la console | 6, 7 |
+| `connections` | livrer l'indice (`bo:indice` arrive par le back-office, réservé au MJ) ; livrer à tous, à un rôle ou à une tablette précise ; envoyer le journal complet à la (re)connexion | 7 |
+| `session` | transmettre à `backoffice` ; écrire dans le journal ; sauvegarder | 7 |
+| `backoffice` | retrouver l'indice, appliquer les modifications, vérifier type et destinataires, construire l'entrée ; calculer `utile` pour la console | 6, 7 |
 | `views` | filtrer le journal pour chaque tablette (`journalFor`) ; évaluer `utile` (même fonction que `visible`) | 7 |
 | `timeline` | **rien** : un indice ne change pas le déroulé | — |
 | `persistence` | sauvegarder le journal avec la session | 7 |
@@ -346,18 +346,18 @@ export type ScenarioData = { texte: string }
 
 | Difficulté | Comment l'architecture y répond |
 |---|---|
-| Le contenu peut être **écrit en direct** et non préparé dans un YAML | Le contenu voyage toujours sous la forme `{ type, data }` : qu'il vienne d'un YAML ou de la console, le front l'affiche avec le même template. `gm` vérifie que `data` respecte la forme du type. |
+| Le contenu peut être **écrit en direct** et non préparé dans un YAML | Le contenu voyage toujours sous la forme `{ type, data }` : qu'il vienne d'un YAML ou de la console, le front l'affiche avec le même template. `backoffice` vérifie que `data` respecte la forme du type. |
 | La cible peut être **une seule tablette**, pas un rôle | `connections` retient déjà « quel jeton → quelle connexion » (étape 1). Il suffit de livrer à cette connexion. |
 | La tablette peut être **déconnectée** au moment de l'envoi | L'entrée est dans le journal, sauvegardé avec la session : la tablette la reçoit à sa reconnexion. |
-| Le MJ est un **acteur à part** | Tout passe par le module `gm`. Aucun autre module ne sait que l'indice vient du MJ, sauf le journal du MJ. |
+| Le MJ est un **acteur à part** | Tout passe par le module `backoffice`. Aucun autre module ne sait que l'indice vient du MJ, sauf le journal du MJ. |
 | L'indice **ne doit pas** modifier le scénario | La session n'appelle pas la timeline. *(Si un jour on veut qu'un indice compte, par exemple une pénalité de temps, on pourra déclencher une sortie `mj.indice` dans la timeline, sans changer le reste.)* |
 | Le journal contient aussi la **mécanique du jeu** | Les entrées automatiques (signaux, pause, refus) n'ont pas de `pour` : elles restent au MJ. Le quatrième mur reste intact. |
 | Le texte du MJ pourrait contenir du HTML | Les templates d'entrée affichent du texte (`{{ texte }}`), jamais `v-html`. |
 
 ### Les tests qui prouvent que ça marche
 
-- **gm** : un indice préparé + des modifications → la bonne entrée ; un type inconnu → refus ; un destinataire inconnu → refus ; `utile` vrai avant `alarmPanel.solved`, faux après.
+- **backoffice** : un indice préparé + des modifications → la bonne entrée ; un type inconnu → refus ; un destinataire inconnu → refus ; `utile` vrai avant `alarmPanel.solved`, faux après.
 - **scenario-loader** : un indice avec un `type` inconnu ou une sortie inexistante dans `utile` → refus de démarrer.
 - **views** : `journalFor` ne garde que les entrées adressées au rôle ou à la tablette ; les entrées sans `pour` ne sortent jamais.
-- **connections** : `gm:indice` envoyé par une tablette ops → refusé ; cible « tablette » → seule cette tablette reçoit ; reconnexion → `journal` contient l'indice.
+- **backoffice / connections** : une tablette ops ne peut pas envoyer `bo:indice` (le namespace `/backoffice` lui est fermé) ; cible « tablette » → seule cette tablette reçoit ; reconnexion → `journal` contient l'indice.
 - **de bout en bout** : MJ + master + ops en fausses tablettes ; le MJ envoie `alarme-1` à tous ; les deux tablettes reçoivent `journal:add` ; la ops redémarre et retrouve l'indice ; le journal du MJ contient l'envoi.

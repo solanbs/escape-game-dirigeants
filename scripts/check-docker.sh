@@ -22,9 +22,10 @@ export IOT_DEVICE_TOKEN="${IOT_DEVICE_TOKEN:-check-device-token}"
 export IOT_DEVICES_HTTP_PORT="${CHECK_DEVICES_PORT:-18080}"
 DEVICES_URL="http://localhost:${IOT_DEVICES_HTTP_PORT}"
 PASSWORD="${CHECK_PASSWORD:-ops123}"   # mot de passe ops de scenarios/demo/config.yaml
+export GM_PASSWORD="${CHECK_GM_PASSWORD:-check-mj}"   # transmis au conteneur par docker-compose.yml
 URL="http://localhost:${GAME_PORT}"
 
-compose() { docker compose -p "$PROJECT" -f docker-compose.yml -f scripts/compose.check.yml "$@"; }
+compose() { docker compose -p "$PROJECT" "$@"; }
 logs() { compose logs --no-color "$@" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
 # Cherche un texte dans une sortie déjà capturée. Ne jamais écrire « commande | grep -q » :
 # avec pipefail, grep coupe le tube dès qu'il trouve, et la commande est vue en échec.
@@ -56,12 +57,13 @@ curl -sf --max-time 5 "$URL/api/ping" >/dev/null || fail "le serveur ne répond 
 ok "le serveur répond (/api/ping)"
 
 # 2. Le scénario est chargé (sinon le serveur aurait refusé de démarrer)
-contains "$(logs game)" "scénario chargé" || fail "le scénario n'a pas été chargé"
-ok "scénario chargé"
+contains "$(logs game)" "scénarios disponibles" || fail "le serveur n'a pas listé les scénarios"
+ok "scénarios listés"
 
 # 3. Le front est servi
 contains "$(curl -sf --max-time 5 "$URL/" || true)" '<div id="app">' || fail "le front n'est pas servi sur $URL/"
-ok "front servi"
+contains "$(curl -sf --max-time 5 "$URL/backoffice" || true)" '<div id="app">' || fail "le back-office n'est pas servi sur $URL/backoffice"
+ok "front servi (/ et /backoffice)"
 
 # 4. Les conteneurs tournent toujours (pas de redémarrage en boucle)
 for service in game gateway; do
@@ -85,28 +87,37 @@ code_avec=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' -H "x-device-tok
 [ "$code_avec" = "404" ] || fail "le bus HTTP des appareils ne répond pas avec le jeton (code $code_avec)"
 ok "bus HTTP des appareils (clavier, porte) en marche et protégé par jeton"
 
-# 7. Une tablette se connecte avec un mot de passe de rôle, une autre est refusée
-tablet() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" 2>&1 || true; }
+# 7. Le MJ ouvre une partie depuis le back-office ; avant, aucune tablette ne peut entrer
+tablet() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" --code "${CODE:-AUCUN}" 2>&1 || true; }
+mj() { SERVER_URL="$URL" timeout 15 npx tsx server/scripts/mj.ts "$@" 2>&1 || true; }
+contains "$(tablet "$PASSWORD")" "aucune partie ouverte" || fail "une tablette entre alors qu'aucune partie n'est ouverte"
+mj_out=$(mj charger demo "Équipe de contrôle")
+contains "$mj_out" "partie ouverte, code" || fail "le MJ n'arrive pas à charger le scénario demo depuis le back-office"
+CODE=$(grep -oE "code [A-Z0-9]{4}" <<<"$mj_out" | head -1 | cut -d' ' -f2)
+contains "$(mj lancer)" "partie lancée" || fail "le MJ n'arrive pas à lancer la partie"
+ok "back-office : le MJ charge le scénario demo (code $CODE) et lance la partie"
+
+# 8. Une tablette se connecte avec le code et un mot de passe de rôle, une autre est refusée
 contains "$(tablet "$PASSWORD")" "connectée" || fail "une tablette n'arrive pas à se connecter avec « $PASSWORD »"
 ok "tablette connectée avec un mot de passe de rôle"
 contains "$(tablet "mauvais-mot-de-passe-check")" "refusée" || fail "un mauvais mot de passe n'est pas refusé"
 ok "mauvais mot de passe refusé"
 
-# 8. Une tablette ops reçoit une page publique ; la page réservée au master lui est « introuvable »
+# 9. Une tablette ops reçoit une page publique ; la page réservée au master lui est « introuvable »
 #    (pages de scenarios/demo/pages/)
-tablet_page() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" --page "$2" 2>&1 || true; }
+tablet_page() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" --code "$CODE" --page "$2" 2>&1 || true; }
 contains "$(tablet_page "$PASSWORD" "linkedin.com/in/david-ecnasiol")" "page reçue" || fail "une tablette ops ne reçoit pas la page publique"
 contains "$(tablet_page "$PASSWORD" "intranet.carbona-racing.fr/notes/acces-bureaux")" "introuvable" || fail "une tablette ops reçoit une page réservée au master"
 ok "pages servies selon le rôle (page:watch)"
 
-# 9. Une page change en direct : l'ops regarde le LinkedIn de David, le master
+# 10. Une page change en direct : l'ops regarde le LinkedIn de David, le master
 #    envoie le mail, et l'ops reçoit page:update avec le nouveau post.
 ops_log=$(mktemp)
-SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --page "linkedin.com/in/david-ecnasiol" >"$ops_log" 2>&1 &
+SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" --page "linkedin.com/in/david-ecnasiol" >"$ops_log" 2>&1 &
 ops_pid=$!
 for _ in $(seq 1 15); do grep -q "page reçue" "$ops_log" && break; sleep 1; done
 grep -q "anciens-salaries" "$ops_log" && fail "le post caché est visible avant le mail"
-master_out=$(SERVER_URL="$URL" timeout 10 npx tsx server/scripts/tablette.ts "${CHECK_MASTER_PASSWORD:-master123}" --cmd mailDavid.send 2>&1 || true)
+master_out=$(SERVER_URL="$URL" timeout 10 npx tsx server/scripts/tablette.ts "${CHECK_MASTER_PASSWORD:-master123}" --code "$CODE" --cmd mailDavid.send 2>&1 || true)
 contains "$master_out" "Mail envoyé" || fail "le master n'arrive pas à envoyer le mail (cmd)"
 for _ in $(seq 1 10); do grep -q "anciens-salaries" "$ops_log" && break; sleep 1; done
 kill "$ops_pid" 2>/dev/null || true
@@ -115,7 +126,7 @@ kill "$ops_pid" 2>/dev/null || true
 rm -f "$ops_log"
 ok "page mise à jour en direct (cmd du master → page:update chez l'ops)"
 
-# 10. Aucune erreur dans les logs du serveur
+# 11. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi

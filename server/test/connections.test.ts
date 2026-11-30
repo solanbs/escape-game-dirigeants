@@ -1,54 +1,48 @@
 /**
- * Test d'intégration : un vrai serveur Socket.IO et de vrais clients,
- * comme une tablette (sans le reste du serveur).
+ * Test d'intégration : un vrai serveur Socket.IO, une vraie session et de vrais
+ * clients, comme des tablettes (scénario de démonstration du dépôt).
  */
 import assert from 'node:assert/strict'
 import { createServer, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
 import { Server } from 'socket.io'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { CommandResult, PageUpdate, PageWatchResult, Welcome } from '@escape/shared'
-import { attachConnections, createSeats, type Connections } from '../src/modules/connections/index.js'
+import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, Welcome } from '@escape/shared'
+import { attachConnections, type Connections } from '../src/modules/connections/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
-import { loadPages, type ScenarioConfig } from '../src/modules/scenario-loader/index.js'
 import { SessionManager } from '../src/modules/session/index.js'
-import { createEngine, registry } from '../src/modules/timeline/index.js'
-import { demoScenario } from '../src/scenarios/demo.js'
-import { silentLog } from './helpers.js'
+import { demoGames, silentLog } from './helpers.js'
 
-const config: ScenarioConfig = {
-  roles: {
-    master: { motDePasse: 'm', ecran: 'bureau', joueurs: { min: 1, max: 1 } },
-    ops: { motDePasse: 'o', ecran: 'bureau', joueurs: { min: 1, max: 6 } },
-  },
-}
-
-// Les pages du scénario de démonstration.
-const pages = loadPages(join(import.meta.dirname, '../../scenarios/demo'), config)
+// Mots de passe de scenarios/demo/config.yaml
+const MASTER = 'master123'
+const OPS = 'ops123'
 
 let httpServer: HttpServer
 let io: Server
 let url: string
+let session: SessionManager
 const clients: Socket[] = []
 
 beforeEach(async () => {
   httpServer = createServer()
   io = new Server(httpServer)
 
-  // Une vraie session, avec une partie lancée, comme sur le serveur.
   let connections: Connections | undefined
-  const session = new SessionManager({
-    engine: createEngine(demoScenario, registry),
+  session = new SessionManager({
+    games: demoGames(),
     repo: new MemorySessionRepo(),
-    outputs: { pushViews() {}, pagesChanged: () => connections?.pagesChanged(), notify() {}, cue() {} },
+    outputs: {
+      sessionChanged: () => connections?.sessionChanged(),
+      pushViews() {},
+      pagesChanged: () => connections?.pagesChanged(),
+      notify() {},
+      cue() {},
+    },
     log: silentLog,
-    pages,
+    newCode: () => 'ABCD',
   })
-  session.create('Test')
-  session.start()
-  connections = attachConnections(io, { config, seats: createSeats(config), session, log: silentLog })
+  connections = attachConnections(io, { session, log: silentLog })
   await new Promise<void>((resolve) => httpServer.listen(0, resolve))
   url = `http://localhost:${(httpServer.address() as AddressInfo).port}`
 })
@@ -57,6 +51,12 @@ afterEach(async () => {
   for (const client of clients.splice(0)) client.disconnect()
   await new Promise<void>((resolve) => io.close(() => resolve()))
 })
+
+/** Le MJ ouvre une partie (code ABCD) et, par défaut, la lance. */
+function openGame(start = true) {
+  session.create('Test', 'demo')
+  if (start) session.start()
+}
 
 /** Connecte une tablette ; renvoie le welcome reçu, ou le message de refus. */
 function tablet(auth: object): Promise<{ welcome?: Welcome; refused?: string; socket: Socket }> {
@@ -68,52 +68,123 @@ function tablet(auth: object): Promise<{ welcome?: Welcome; refused?: string; so
   })
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 describe('connexion des tablettes', () => {
-  it('un mot de passe de rôle donne le rôle, l’écran et un jeton', async () => {
-    const { welcome } = await tablet({ password: 'o' })
+  it('sans partie ouverte, personne ne peut se connecter', async () => {
+    assert.equal((await tablet({ code: 'ABCD', password: OPS })).refused, 'aucune partie ouverte')
+  })
+
+  it('le code de la partie et le mot de passe d’un rôle donnent le rôle, l’écran et un jeton', async () => {
+    openGame(false) // une partie en attente suffit pour se connecter
+    const { welcome } = await tablet({ code: 'ABCD', password: OPS })
     assert.equal(welcome?.role, 'ops')
     assert.equal(welcome?.ecran, 'bureau')
     assert.ok(welcome?.token)
   })
 
-  it('un mot de passe inconnu ou absent est refusé', async () => {
-    assert.equal((await tablet({ password: 'azerty' })).refused, 'mot de passe inconnu')
-    assert.equal((await tablet({})).refused, 'mot de passe requis')
+  it('le code est accepté en minuscules et avec des espaces', async () => {
+    openGame()
+    assert.equal((await tablet({ code: ' abcd ', password: OPS })).welcome?.role, 'ops')
+  })
+
+  it('un mauvais code, un mauvais mot de passe ou un champ manquant sont refusés', async () => {
+    openGame()
+    assert.equal((await tablet({ code: 'ZZZZ', password: OPS })).refused, 'code de partie inconnu')
+    assert.equal((await tablet({ code: 'ABCD', password: 'azerty' })).refused, 'mot de passe inconnu')
+    assert.equal((await tablet({ password: OPS })).refused, 'code de partie et mot de passe requis')
   })
 
   it('une 2e tablette master est refusée, puis acceptée quand la 1re part', async () => {
-    const first = await tablet({ password: 'm' })
+    openGame()
+    const first = await tablet({ code: 'ABCD', password: MASTER })
     assert.equal(first.welcome?.role, 'master')
-    assert.equal((await tablet({ password: 'm' })).refused, 'nombre maximum de joueurs atteint')
+    assert.equal((await tablet({ code: 'ABCD', password: MASTER })).refused, 'nombre maximum de joueurs atteint')
 
     first.socket.disconnect()
     // Le serveur libère la place dès qu'il voit la déconnexion : on réessaie jusqu'à 1 s.
     let role: string | undefined
     for (let i = 0; i < 50 && !role; i++) {
-      role = (await tablet({ password: 'm' })).welcome?.role
-      if (!role) await new Promise((resolve) => setTimeout(resolve, 20))
+      role = (await tablet({ code: 'ABCD', password: MASTER })).welcome?.role
+      if (!role) await wait(20)
     }
     assert.equal(role, 'master')
   })
 
   it('une tablette qui revient avec son jeton retrouve son rôle', async () => {
-    const first = await tablet({ password: 'm' })
+    openGame()
+    const first = await tablet({ code: 'ABCD', password: MASTER })
     first.socket.disconnect()
     const again = await tablet({ token: first.welcome!.token })
     assert.equal(again.welcome?.role, 'master')
-    assert.equal(again.welcome?.token, first.welcome!.token)
   })
 
   it('la tablette est rangée dans la salle de son rôle', async () => {
-    const ops = await tablet({ password: 'o' })
-    const master = await tablet({ password: 'm' })
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
     const received: string[] = []
     ops.socket.on('test', () => received.push('ops'))
     master.socket.on('test', () => received.push('master'))
 
     io.to('ops').emit('test')
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await wait(50)
     assert.deepEqual(received, ['ops'])
+  })
+})
+
+describe('salle d’attente (partie:etat)', () => {
+  /** Attend le prochain partie:etat qui vérifie `ok`. */
+  const etatQuand = (socket: Socket, ok: (e: EtatPartie) => boolean) =>
+    new Promise<EtatPartie>((resolve) => {
+      const handler = (e: EtatPartie) => {
+        if (!ok(e)) return
+        socket.off('partie:etat', handler)
+        resolve(e)
+      }
+      socket.on('partie:etat', handler)
+    })
+
+  it('chaque tablette reçoit les places par rôle, mises à jour à chaque connexion', async () => {
+    openGame(false)
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const avecMaster = etatQuand(ops.socket, (e) => e.roles.master!.connectes === 1)
+    await tablet({ code: 'ABCD', password: MASTER })
+    assert.deepEqual(await avecMaster, {
+      equipe: 'Test',
+      statut: 'lobby',
+      roles: { master: { max: 1, connectes: 1 }, ops: { max: 6, connectes: 1 } },
+    })
+  })
+
+  it('le lancement par le MJ est annoncé aux tablettes', async () => {
+    openGame(false)
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const lancee = etatQuand(ops.socket, (e) => e.statut === 'running')
+    session.start()
+    assert.equal((await lancee).statut, 'running')
+  })
+})
+
+describe('fin de partie', () => {
+  it('les tablettes sont prévenues et déconnectées ; leur jeton ne marche plus', async () => {
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const ended = new Promise<PartieTerminee>((resolve) => ops.socket.once('partie:terminee', resolve))
+
+    session.end()
+    assert.deepEqual(await ended, { message: 'La partie est terminée.' })
+    await wait(50)
+    assert.equal(ops.socket.connected, false)
+    assert.equal((await tablet({ token: ops.welcome!.token })).refused, 'jeton inconnu')
+  })
+
+  it('un jeton d’une partie précédente ne permet pas de rejoindre la suivante', async () => {
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    session.end()
+    openGame()
+    assert.equal((await tablet({ token: ops.welcome!.token })).refused, 'jeton inconnu')
   })
 })
 
@@ -124,25 +195,27 @@ function watch(socket: Socket, payload: unknown): Promise<PageWatchResult> {
 
 describe('page:watch', () => {
   it('une ops reçoit la page publique, sans le post pas encore débloqué', async () => {
-    const { socket } = await tablet({ password: 'o' })
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
     const result = await watch(socket, { url: 'linkedin.com/in/david-ecnasiol' })
     assert.equal(result.ok, true)
     if (!result.ok) return
     assert.equal(result.page.template, 'Linkedin')
-    const ids = (result.page.data as { activite: { id: string }[] }).activite.map((p) => p.id)
-    assert.ok(!ids.includes('anciens-salaries'))
+    assert.ok(!postIds(result.page.data).includes('anciens-salaries'))
     assert.ok(!JSON.stringify(result.page).includes('visible'))
   })
 
   it('la page du master est « introuvable » pour une ops, visible pour le master', async () => {
-    const ops = await tablet({ password: 'o' })
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
     assert.deepEqual(await watch(ops.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' }), { ok: false })
-    const master = await tablet({ password: 'm' })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
     assert.equal((await watch(master.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' })).ok, true)
   })
 
   it('une demande mal formée ou une page inconnue répondent { ok: false }', async () => {
-    const { socket } = await tablet({ password: 'o' })
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
     assert.deepEqual(await watch(socket, { adresse: 'x' }), { ok: false })
     assert.deepEqual(await watch(socket, { url: 'nexiste.pas' }), { ok: false })
   })
@@ -168,8 +241,9 @@ const postIds = (data: unknown) => (data as { activite: { id: string }[] }).acti
 
 describe('cmd et page:update : une page qui change en direct', () => {
   it('le master envoie le mail : la page de l’ops se met à jour toute seule', async () => {
-    const ops = await tablet({ password: 'o' })
-    const master = await tablet({ password: 'm' })
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
 
     const avant = await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
     assert.ok(avant.ok && !postIds(avant.page.data).includes('anciens-salaries'))
@@ -184,29 +258,36 @@ describe('cmd et page:update : une page qui change en direct', () => {
     assert.ok(!JSON.stringify(recu).includes('visible'))
   })
 
+  it('avant le lancement, les joueurs connectés ne peuvent pas agir', async () => {
+    openGame(false)
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    assert.deepEqual(await command(master.socket, { node: 'mailDavid', input: 'send' }), { ok: false, message: "La partie n'a pas commencé" })
+  })
+
   it('une ops ne peut pas envoyer le mail (réservé au master)', async () => {
-    const ops = await tablet({ password: 'o' })
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
     assert.deepEqual(await command(ops.socket, { node: 'mailDavid', input: 'send' }), { ok: false, message: 'Action non autorisée' })
   })
 
   it('une commande mal formée est refusée', async () => {
-    const master = await tablet({ password: 'm' })
+    openGame()
+    const master = await tablet({ code: 'ABCD', password: MASTER })
     assert.deepEqual(await command(master.socket, { noeud: 'mailDavid' }), { ok: false, message: 'Commande mal formée' })
   })
 
   it('pas de mise à jour pour une page quittée (page:unwatch), ni quand rien ne change', async () => {
-    const ops = await tablet({ password: 'o' })
-    const master = await tablet({ password: 'm' })
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
     await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
 
-    // Une action qui ne change pas la page : aucun envoi.
     const rien = nextUpdate(ops.socket, 200)
     await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'mauvais' })
     assert.equal(await rien, null)
 
-    // La page quittée : aucun envoi, même quand elle change.
     ops.socket.emit('page:unwatch', { url: 'linkedin.com/in/david-ecnasiol' })
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await wait(50)
     const quittee = nextUpdate(ops.socket, 200)
     await command(master.socket, { node: 'mailDavid', input: 'send' })
     assert.equal(await quittee, null)

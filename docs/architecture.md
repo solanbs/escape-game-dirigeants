@@ -11,14 +11,15 @@
    - le **scénario** (*ce qui se passe*) : `scenario.yaml` (nœuds + liens), `pages/`, `indices/`, `search.yaml` ;
    - la **config du scénario** (*comment on le joue*) : `config.yaml` (rôles, mots de passe, nombre de joueurs).
 
-   La **config technique** de l'installation (port, dossier de scénario, mot de passe du MJ, jeton IoT) est dans `.env`.
-2. **Les rôles sont définis dans `config.yaml`.** Le code n'en connaît aucun.
-3. **Le MJ n'est pas un rôle** : c'est un acteur privilégié (l'équivalent de `root`), géré nativement par le moteur dans le module `gm`. Il voit tout, peut tout déclencher, et n'apparaît dans aucun fichier du scénario.
-4. **Une tablette se connecte avec le mot de passe d'un rôle**, puis garde un jeton de reconnexion.
-5. **La visibilité s'écrit avec une seule clé, `visible`** (`roles`, `after`, `before`), sur une page, une partie de page ou un nœud.
-6. **Un journal unique**, natif du moteur : tout y est écrit, chacun n'en voit que ce qui lui est adressé.
-7. **Le back est découpé en modules autour d'un point central, la session.** Aucun module ne parle directement à un autre.
-8. **Le serveur fait autorité** : les tablettes envoient des commandes, le serveur vérifie tout et renvoie l'état. Aucune solution ni aucun contenu de jeu n'est dans le code du front.
+   La **config technique** de l'installation (port, dossier des scénarios, mot de passe du MJ, jeton IoT) est dans `.env`.
+2. **Les rôles, leurs mots de passe et le nombre de joueurs sont définis dans `config.yaml`.** Le code n'en connaît aucun.
+3. **Le MJ n'est pas un rôle** : c'est un acteur privilégié (l'équivalent de `root`), géré nativement par le moteur dans le module `backoffice`. Il voit tout, peut tout déclencher, et n'apparaît dans aucun fichier du scénario.
+4. **C'est le MJ qui ouvre une partie**, depuis son portail à part, le **back-office** (`/backoffice`) : il **charge un scénario**, ce qui crée la partie et lui donne un **code de 4 caractères** (ex. `K7QX`). Sans partie ouverte, aucune tablette ne peut se connecter.
+5. **Une tablette rejoint la partie avec son code et le mot de passe d'un rôle** (`config.yaml` du scénario chargé), puis garde un jeton de reconnexion. Elle peut se connecter dès l'ouverture, mais n'agit qu'une fois la partie lancée par le MJ.
+6. **La visibilité s'écrit avec une seule clé, `visible`** (`roles`, `after`, `before`), sur une page, une partie de page ou un nœud.
+7. **Un journal unique**, natif du moteur : tout y est écrit, chacun n'en voit que ce qui lui est adressé.
+8. **Le back est découpé en modules autour d'un point central, la session.** Aucun module ne parle directement à un autre.
+9. **Le serveur fait autorité** : les tablettes envoient des commandes, le serveur vérifie tout et renvoie l'état. Aucune solution ni aucun contenu de jeu n'est dans le code du front.
 
 ---
 
@@ -80,8 +81,8 @@
 
   ```bash
   PORT=3000
-  SCENARIO_DIR=scenarios/scenario1_red_team   # dossier de scénario à charger
-  GM_PASSWORD=…                               # mot de passe du MJ, quel que soit le scénario
+  SCENARIOS_DIR=scenarios      # dossier des scénarios proposés au MJ (défaut : scenarios)
+  GM_PASSWORD=…                # mot de passe du MJ pour le back-office (obligatoire)
   IOT_GATEWAY_TOKEN=…
   ```
 
@@ -121,7 +122,7 @@ server/src/
     views/                  ce que voit chaque rôle (vues, pages, journal)
     scenario-loader/        lit et vérifie le dossier de scénario
     connections/            les tablettes
-    gm/                     le MJ
+    backoffice/             le MJ : compte, portail /backoffice, commandes de partie
     persistence/            sauvegarde des sessions et du journal
     iot/                    adaptateur IoT (section 11)
 
@@ -130,7 +131,7 @@ iot-gateway/src/            processus qui pilote le matériel (section 11)
 client/src/
   network/                  le SEUL module qui parle au serveur
   state/                    dernière vue reçue, pages ouvertes, journal
-  shells/                   connexion, attente, bureau, console MJ
+  shells/                   connexion, salle d'attente, bureau, back-office du MJ (/backoffice)
   os/                       bureau Windows, fenêtres, barre des tâches
   apps/                     navigateur, mail, cracker, shell, fenêtre Journal
   templates/                un .vue par template de page
@@ -155,7 +156,7 @@ client/src/
                 ┌────────────┘      │      └──────┐             │
                 ▼                   ▼             ▼             ▼
         ┌──────────────┐    ┌──────────────┐ ┌─────────────┐ ┌──────────────┐
-        │   timeline   │    │    views     │ │ persistence │ │      gm      │
+        │   timeline   │    │    views     │ │ persistence │ │  backoffice  │
         │ (nœuds +     │    │ (ce que voit │ │ (sauvegarde)│ │   (le MJ)    │
         │  liens)      │    │  chacun)     │ │             │ │              │
         └──────────────┘    └──────────────┘ └─────────────┘ └──────────────┘
@@ -167,19 +168,19 @@ client/src/
 | **session** | Le point central : reçoit toutes les demandes, vérifie qu'elles sont permises (partie lancée ? en pause ?), appelle les modules dans l'ordre, écrit dans le journal, prévient les sorties. | `create`, `start`, `pause`, `resume`, `end`, `dispatch`, `page`, `viewFor` | Socket.IO, le protocole IoT, les fichiers |
 | **timeline** | Faire avancer le déroulé : vérifier `allow`, faire tourner les nœuds, suivre les liens, mémoriser `fired`, produire des effets. **Pur**, sans I/O. | `createEngine(scénario)` → `init`, `run` | les pages, le réseau, le stockage |
 | **views** | Construire ce que voit un rôle : sa vue, les pages, les résultats du faux Google et le journal, filtrés par `visible` et `pour`. Expliquer la visibilité d'une page (utilisé pour le tableau de bord du MJ). | `view`, `page`, `search`, `journalFor`, `explain` | le réseau, la timeline, le MJ |
-| **scenario-loader** | Lire le dossier de scénario et **tout vérifier au démarrage** (section 5.7). | `loadScenario(dossier)` | l'exécution de la partie |
+| **scenario-loader** | Lire un dossier de scénario et **tout vérifier** (section 5.7), quand le MJ le charge et au démarrage pour lister les scénarios. | `loadScenario(dossier)` | l'exécution de la partie |
 | **connections** | Les tablettes : mot de passe → rôle, places par rôle, jetons, salles, pages regardées, aller-retour des messages. | les sorties de la session : `pushViews`, `pagesChanged`, `journalAdded` | les règles du jeu |
-| **gm** | **Le seul module qui connaît le MJ** : son mot de passe, ses commandes, ses indices, son tableau de bord, le « voir comme… » (section 8). | `isGm`, `indice`, `dashboard`, `seeAs` | le réseau, les fichiers |
+| **backoffice** | **Le seul module qui connaît le MJ** : son compte, son portail (`/backoffice`, namespace Socket.IO à part), ses commandes (charger un scénario, lancer, pause, fin), et plus tard ses indices, son tableau de bord et le « voir comme… » (section 8). | `attachBackoffice`, `ensureGmAccount` | le réseau des joueurs, les fichiers du scénario |
 | **persistence** | Sauvegarder les sessions et le journal. | `loadActive`, `save`, `appendJournal` | les règles du jeu |
 | **iot** | Dialoguer avec `iot-gateway` (section 11). | `IotPort` : `cue`, `onDoor`, `onCode`, `getSnapshot` | les règles du jeu |
 
 **Règles**
 
 1. **Chaque module expose un seul `index.ts`** ; on n'importe jamais un fichier interne d'un autre module.
-2. **Tout passe par la session.** `connections` et `iot` l'appellent ; elle appelle `timeline`, `views`, `gm`, `persistence`. Pas de bus d'événements global.
+2. **Tout passe par la session.** `connections` et `iot` l'appellent ; elle appelle `timeline`, `views`, `scenario-loader`, `persistence`. `backoffice` l'appelle aussi, pour les commandes du MJ. Pas de bus d'événements global.
 3. **La session ne dépend que d'interfaces** (`modules/session/ports.ts`) : on la teste avec de faux objets, sans réseau.
 4. **`timeline` ne connaît pas les pages ; `views` ne connaît pas la timeline** : la session donne `fired` à `views`.
-5. **Seul `gm` connaît le MJ.** Le moteur sait seulement qu'un acteur privilégié (`Actor` de type `gm`) peut tout déclencher.
+5. **Seul `backoffice` connaît le MJ.** Le moteur sait seulement qu'un acteur privilégié (`Actor` de type `gm`) peut tout déclencher.
 
 **Où placer une nouvelle chose ?**
 
@@ -190,7 +191,7 @@ client/src/
 | doit s'écrire dans le journal des joueurs quand le scénario avance | `journal:` sur le nœud |
 | est un indice que le MJ pourra envoyer | un YAML dans `indices/` |
 | concerne les joueurs, les rôles, leurs mots de passe | `config.yaml` |
-| concerne ce que le MJ voit ou peut faire | le module `gm` |
+| concerne ce que le MJ voit ou peut faire | le module `backoffice` |
 | concerne *quand* on a le droit de jouer (pause…) | la session |
 | est une question de transport | `connections` ou `iot` |
 | ne concerne que l'affichage d'*une* tablette | le front, sans le serveur |
@@ -331,9 +332,9 @@ Toutes les conditions présentes doivent être vraies. Avec une **liste** de rè
 - Le MJ voit tout et n'est jamais cité.
 - Limite : apparaître, disparaître puis réapparaître n'est pas possible (`fired` ne fait que s'accumuler). Si besoin, on ajoutera un nœud « interrupteur ».
 
-### 5.7 Vérifications au démarrage
+### 5.7 Vérifications
 
-Le serveur refuse de démarrer, en nommant le fichier à corriger, si :
+Un scénario est vérifié **quand le MJ le charge** (et au démarrage, pour lister les scénarios disponibles). Un scénario invalide **ne peut pas être chargé** : ses erreurs, qui nomment le fichier à corriger, sont affichées dans le back-office et dans les logs. Les autres scénarios restent utilisables. Un scénario est invalide si :
 
 - un nœud a un type inconnu ou une config qui ne correspond pas à son type ;
 - un lien, un `after`, un `before`, un `utile` ou une entrée `journal:` cite un nœud ou une sortie qui n'existe pas ;
@@ -430,12 +431,13 @@ lobby ──► running ◄──► paused
               ended ──► archivée
 ```
 
-- Une seule partie à la fois. L'id combine date, heure et nom d'équipe (une équipe qui rejoue n'écrase pas son historique).
-- Le MJ la crée, la lance, la met en pause, la termine. Pas de nouvelle session tant que la précédente n'est pas terminée.
+- Une seule partie à la fois. L'id combine date, heure et nom d'équipe (une équipe qui rejoue n'écrase pas son historique) ; il sert aux logs et au journal.
+- **Le MJ l'ouvre en chargeant un scénario** depuis le back-office : la partie reçoit un **code de 4 caractères**, sans caractères ambigus (pas de 0/O, 1/I/L), que les joueurs saisissent pour la rejoindre. Puis il la lance, la met en pause, la termine. Pas de nouvelle partie tant que la précédente n'est pas terminée.
+- Quand la partie se termine, les tablettes reçoivent `partie:terminee` et reviennent à l'écran de connexion ; leurs jetons ne valent plus rien.
 - Hors `running`, seul le MJ peut agir.
 - Chaque ligne de log porte la session (logger enfant pino).
 - Au démarrage, le serveur reprend la session non terminée.
-- Les tablettes suivent la session active ; sans session, elles affichent « En attente du maître du jeu ».
+- Sans partie ouverte, aucune tablette ne peut se connecter (« aucune partie ouverte »).
 
 ### Le journal
 
@@ -472,22 +474,34 @@ type JournalEntry = {
 ### Connexion
 
 ```
-Tablette                                  Serveur (connections)
-────────                                  ─────────────────────
-saisit « y »          ──── mot de passe ──►  « y » = rôle ops ; 2 ops connectées sur 6 → OK
-                      ◄─── welcome ───────   { role: ops, ecran: bureau, token }  → salle « ops »
+MJ (back-office)      ── charge le scénario ──►  partie ouverte, code K7QX (config.yaml du scénario)
+
+Tablette                                         Serveur (connections)
+────────                                         ─────────────────────
+K7QX + mot de passe ops ──── code + mdp ──────►  bon code ; rôle ops ; 2 ops connectées sur 6 → OK
+                        ◄─── welcome ──────────  { role: ops, ecran: bureau, token }  → salle « ops »
 
 (redémarrage)
-renvoie son jeton     ──── jeton ─────────►  reconnue : ops, même place
+renvoie son jeton       ──── jeton ───────────►  reconnue : ops, même place
 
-« azerty »            ────────────────────►  refusé : mot de passe inconnu
-7e tablette ops       ────────────────────►  refusé : nombre maximum de joueurs atteint
+sans partie ouverte     ──────────────────────►  refusé : aucune partie ouverte
+mauvais code            ──────────────────────►  refusé : code de partie inconnu
+mauvais mot de passe    ──────────────────────►  refusé : mot de passe inconnu
+7e tablette ops         ──────────────────────►  refusé : nombre maximum de joueurs atteint
 ```
 
 - Une place = une tablette connectée. Une reconnexion avec jeton n'est pas soumise à la limite.
 - Si le serveur refuse le jeton (« jeton inconnu », par exemple après un redémarrage tant que les jetons ne sont pas sauvegardés), la tablette revient à l'écran de connexion.
 - Le rôle vient toujours du serveur (mot de passe ou jeton), jamais d'un champ que la tablette annonce.
-- Le MJ utilise le même écran avec `GM_PASSWORD` ; c'est le module `gm` qui le reconnaît.
+- Une tablette peut se connecter dès l'ouverture de la partie, mais ses actions sont refusées tant que le MJ ne l'a pas lancée. En attendant, elle affiche la **salle d'attente** : une silhouette par place prévue dans `config.yaml` (le `max` de chaque rôle), grise tant qu'elle est libre, bleue pour un master et verte pour une ops dès qu'une tablette s'y connecte. La même vue apparaît dans le back-office.
+
+### Le back-office du MJ
+
+Le MJ a **son propre portail** : la page `/backoffice` du front, reliée au namespace Socket.IO `/backoffice`, avec sa propre authentification. Les joueurs ne peuvent pas l'utiliser, et le MJ ne passe pas par l'écran des joueurs.
+
+- **Compte** : identifiant `mj`, mot de passe `GM_PASSWORD` du fichier `.env`, **obligatoire** : sans lui, le serveur refuse de démarrer. Il n'est jamais écrit dans les logs.
+- **Ce qu'il fait aujourd'hui** : voir les scénarios disponibles (les invalides sont listés, grisés, avec leurs erreurs, et ne peuvent pas être choisis), charger un scénario (ce qui ouvre la partie et donne le code), lancer (le scénario est revérifié à ce moment : s'il est devenu invalide, la partie n'est pas lancée), mettre en pause, reprendre, terminer, voir les places de chaque rôle se remplir (silhouettes).
+- **Plus tard** (plan-back.md) : tableau de bord complet, « voir comme… », forcer une action, indices.
 
 ### Rôles
 
@@ -497,7 +511,7 @@ Des **noms** définis dans `config.yaml`, que le moteur se contente de comparer 
 
 | | |
 |---|---|
-| Il voit tout, tout le temps | jamais cité dans `visible` ni `pour` ; son tableau de bord est construit par `gm` |
+| Il voit tout, tout le temps | jamais cité dans `visible` ni `pour` ; son tableau de bord est construit par `backoffice` |
 | Il peut tout déclencher | pour le moteur, c'est un acteur privilégié : ni `allow` ni la pause ne s'appliquent |
 | Il pilote la session | créer, lancer, mettre en pause, terminer, forcer une action |
 | Il envoie des indices | préparés ou écrits à la main, à tous, à un rôle ou à une tablette, notifiés ou non |
@@ -506,11 +520,11 @@ Des **noms** définis dans `config.yaml`, que le moteur se contente de comparer 
 
 **Son tableau de bord** : tous les documents avec un code couleur par partie (visible, à venir après X, disparu, réservé à d'autres rôles) ; « voir comme… » un rôle ; les indices préparés, mis en avant quand ils sont utiles ; l'état des nœuds, `fired`, le journal complet, les tablettes connectées, l'état du gateway IoT. Plus tard, un « et si… » : voir ce qu'un rôle verrait si telle sortie était déclenchée.
 
-`views` fournit une fonction générique `explain(page, fired)` (qui voit chaque partie, sous quelle condition) ; la session la transmet à `gm`. `views` ne sait rien du MJ.
+`views` fournit une fonction générique `explain(page, fired)` (qui voit chaque partie, sous quelle condition) ; la session la transmet à `backoffice`. `views` ne sait rien du MJ.
 
 ### Sécurité
 
-- Toute commande est validée côté serveur (`allow`, statut de la session, et pour `gm:*`, la connexion du MJ). Cacher un bouton ne protège rien : des joueurs ouvriront les outils de développement.
+- Toute commande est validée côté serveur (`allow`, statut de la session, et pour les commandes `bo:*`, la connexion du MJ au back-office). Cacher un bouton ne protège rien : des joueurs ouvriront les outils de développement.
 - Aucun texte de jeu ni aucune solution dans le code du front.
 - Une page indisponible renvoie « introuvable », jamais « interdit ».
 - Les textes (y compris ceux du MJ) sont affichés comme du texte, jamais interprétés comme du HTML.
@@ -520,7 +534,9 @@ Des **noms** définis dans `config.yaml`, que le moteur se contente de comparer 
 
 ## 9. Protocole Socket.IO
 
-Types dans `shared/src/protocol.ts`. Connexion : `io({ auth: { password } })` ou `io({ auth: { token } })`.
+Types dans `shared/src/protocol.ts`.
+
+**Tablettes** (namespace principal) : connexion `io({ auth: { code, password } })` ou `io({ auth: { token } })`.
 
 | Client → serveur | Contenu | Réponse directe |
 |---|---|---|
@@ -528,16 +544,30 @@ Types dans `shared/src/protocol.ts`. Connexion : `io({ auth: { password } })` ou
 | `page:watch` | `{ url }` | `{ ok: true, page }` ou `{ ok: false }` |
 | `page:unwatch` | `{ url }` | — |
 | `search` | `{ query }` | `{ results }` |
-| `gm:*` (MJ uniquement) | `create`, `start`, `pause`, `resume`, `end`, `force`, `seeAs`, `indice` | `{ ok, message? }` |
 
 | Serveur → client | Contenu | Quand |
 |---|---|---|
-| `welcome` | `{ role, ecran, token }` ou `{ gm: true, token }` | après une connexion acceptée |
+| `welcome` | `{ role, ecran, token }` | après une connexion acceptée |
+| `partie:etat` | `{ equipe, statut, roles }` : statut de la partie et, par rôle, places (`max`) et tablettes connectées | à chaque connexion ou déconnexion d'une tablette, et à chaque changement de statut |
+| `partie:terminee` | `{ message }` | quand le MJ termine la partie (la tablette est ensuite déconnectée) |
 | `view` | `ViewState` du rôle | à la connexion, puis à chaque changement |
 | `page:update` | `{ url, page }` : la `PageView` complète, ou `page: null` si elle n'est plus visible | quand une page regardée a changé |
 | `journal` | toutes les entrées visibles par la tablette | à la connexion |
 | `journal:add` | une nouvelle entrée visible par la tablette | à chaque nouvelle entrée |
-| `gm:dashboard` | le tableau de bord du MJ | au MJ, à la connexion puis à chaque changement |
+
+
+**Back-office du MJ** (namespace `/backoffice`) : connexion `io('/backoffice', { auth: { identifiant, motDePasse } })` ou `{ auth: { token } }`.
+
+| MJ → serveur | Contenu | Réponse directe |
+|---|---|---|
+| `bo:charger` | `{ scenario, equipe }` | `{ ok, message }` (« partie ouverte, code K7QX ») |
+| `bo:lancer`, `bo:pause`, `bo:reprendre`, `bo:terminer` | — | `{ ok, message }` |
+| à venir | `force`, `seeAs`, `indice` | `{ ok, message }` |
+
+| Serveur → MJ | Contenu | Quand |
+|---|---|---|
+| `bo:welcome` | `{ token }` | après une connexion acceptée |
+| `bo:etat` | `{ scenarios, partie, roles }` (`roles` : places et tablettes connectées par rôle) | à la connexion, puis après chaque changement (partie, tablettes) |
 
 ```ts
 type ViewState = { role: string; ecran: string; session: SessionInfo | null; nodes: NodeView[] }
@@ -559,7 +589,7 @@ Une application monopage : `GET /` renvoie un `index.html` quasi vide et `app.js
 |---|---|---|
 | `network/` | **oui, seule** | connexion (mot de passe, jeton), commandes, réception des vues, pages et journal |
 | `state/` | non | dernière vue, pages ouvertes, journal |
-| `shells/` | non | l'écran : connexion, attente, celui indiqué par `view.ecran`, ou la console MJ |
+| `shells/` | non | l'écran : connexion (code + mot de passe), salle d'attente (partie pas lancée ou en pause), celui indiqué par `view.ecran`, ou le back-office du MJ si l'adresse est `/backoffice` |
 | `os/` | non | bureau Windows, fenêtres, barre des tâches |
 | `apps/` | non | navigateur, mail, cracker, shell, fenêtre Journal (toujours présente) |
 | `templates/` | non | un `.vue` par template de page |

@@ -16,7 +16,7 @@ import { AllOf, App, IotCue, MailThread, Notify, PasswordLock, node, type Scenar
 
 export const demoScenario: Scenario = {
   id: 'demo',
-  title: 'Exemple : intrusion chez Carbona Racing Team',
+  title: 'Démonstration du moteur (scénario de test)',
 
   nodes: {
     // --- Applications passives, disponibles dès le début pour tout le monde -------

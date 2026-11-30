@@ -25,6 +25,11 @@ export type SessionInfo = {
   id: string
   teamName: string
   status: SessionStatus
+  /** Code de la partie (4 caractères), à saisir par les joueurs pour la rejoindre. */
+  code: string
+  /** Scénario chargé : nom de son dossier dans scenarios/, et son titre. */
+  scenarioId: string
+  scenarioTitle: string
   createdAt: number
   startedAt: number | null
   endedAt: number | null
@@ -35,7 +40,24 @@ export type SessionInfo = {
 // ---------------------------------------------------------------------------
 
 /** Ce qu'une tablette envoie à l'ouverture du socket : `io({ auth })`. */
-export type AuthPayload = { password: string } | { token: string }
+export type AuthPayload = { code: string; password: string } | { token: string }
+
+/** Envoyé aux tablettes quand le MJ termine la partie : elles reviennent à l'écran de connexion. */
+export type PartieTerminee = { message: string }
+
+/** Places d'un rôle : combien de tablettes au maximum, combien sont connectées. */
+export type PlacesRole = { max: number; connectes: number }
+
+/**
+ * `partie:etat` : envoyé à toutes les tablettes à chaque connexion, déconnexion
+ * ou changement de statut. Sert à la salle d'attente (une silhouette par place).
+ */
+export type EtatPartie = {
+  equipe: string
+  statut: SessionStatus
+  /** Par rôle, dans l'ordre de config.yaml. */
+  roles: Record<string, PlacesRole>
+}
 
 /** Envoyé par le serveur juste après une connexion acceptée. */
 export type Welcome = {
@@ -102,3 +124,34 @@ export type ViewState = {
   session: SessionInfo | null
   nodes: NodeView[]
 }
+
+// ---------------------------------------------------------------------------
+// Back-office du MJ (namespace Socket.IO /backoffice)
+// ---------------------------------------------------------------------------
+
+/** Ce que le back-office envoie à l'ouverture du socket. */
+export type BackofficeAuth = { identifiant: string; motDePasse: string } | { token: string }
+
+/** Envoyé au MJ après une connexion acceptée. */
+export type BackofficeWelcome = { token: string }
+
+/** Un scénario du dossier scenarios/, tel que le voit le MJ. */
+export type ScenarioSummary = {
+  /** Nom du dossier. */
+  id: string
+  titre: string
+  /** Faux si un fichier du scénario contient une erreur : il ne peut pas être chargé. */
+  valide: boolean
+  erreurs: string[]
+}
+
+/** État complet du back-office, renvoyé au MJ après chaque changement. */
+export type BackofficeState = {
+  scenarios: ScenarioSummary[]
+  partie: SessionInfo | null
+  /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
+  roles: Record<string, PlacesRole>
+}
+
+/** `bo:charger` : charger un scénario et ouvrir une partie. */
+export type ChargerPartie = { scenario: string; equipe: string }

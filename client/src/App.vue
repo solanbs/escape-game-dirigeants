@@ -13,8 +13,13 @@ import PageIndexFile from '@/components/PageIndexFile.vue'
 import PageLinkedin from '@/components/PageLinkedin.vue'
 import PageSite from '@/components/PageSite.vue'
 import { pages } from '@/data/pages'
+import { reprendreConnexion, seDeconnecter } from '@/network/connexion'
 import { api } from '@/services/api'
-import { connect, game, testAnswer } from '@/stores/game'
+import BackOffice from '@/shells/BackOffice.vue'
+import Connexion from '@/shells/Connexion.vue'
+import SalleAttente from '@/shells/SalleAttente.vue'
+import { connexion } from '@/state/connexion'
+import { connect, game } from '@/stores/game'
 
 const ouverte = ref(true)
 const page = ref<'jeu' | 'windows' | 'google' | 'mail' | 'site' | 'pages'>('jeu')
@@ -53,20 +58,40 @@ const listePages = Object.entries(pages)
   .map(([id, p]) => ({ id, url: p.url, template: p.template, gere: p.template in ENVELOPPES }))
   .sort((a, b) => a.template.localeCompare(b.template) || a.id.localeCompare(b.id))
 
-onMounted(async () => {
-  connect()
-
+/** Vérifie que le serveur répond (route HTTP /api/ping). */
+async function testerServeur() {
+  ping.value = 'en attente…'
   try {
     const res = await api.ping()
     ping.value = res.ok ? `ok — uptime ${res.uptime.toFixed(1)} s` : 'ko'
   } catch {
     ping.value = 'injoignable (le serveur tourne-t-il sur le port 3000 ?)'
   }
+}
+
+/** Le back-office du MJ a son propre portail : l'adresse /backoffice. */
+const estBackOffice = window.location.pathname.startsWith('/backoffice')
+
+onMounted(() => {
+  if (estBackOffice) return
+  connect()
+  // Un jeton gardé (page rechargée) : on se reconnecte sans redemander le mot de passe.
+  reprendreConnexion()
+  void testerServeur()
 })
 </script>
 
 <template>
-  <div class="application">
+  <!-- Portail du MJ : /backoffice -->
+  <BackOffice v-if="estBackOffice" />
+
+  <!-- Tant que le serveur n'a pas accepté la tablette : l'écran de connexion. -->
+  <Connexion v-else-if="connexion.statut !== 'connectee'" />
+
+  <!-- Connectée, partie pas encore lancée (ou en pause) : la salle d'attente. -->
+  <SalleAttente v-else-if="connexion.partie?.statut !== 'running'" />
+
+  <div v-else class="application">
     <nav class="navigation" aria-label="Navigation entre les pages">
       <button
         class="navigation__bouton"
@@ -92,6 +117,15 @@ onMounted(async () => {
       >
         Pages (test)
       </button>
+
+      <!-- Rôle donné par le serveur, et déconnexion -->
+      <div class="session">
+        <span class="session__etat" :class="{ 'session__etat--hors-ligne': !connexion.enLigne }">
+          {{ connexion.enLigne ? 'en ligne' : 'reconnexion…' }}
+        </span>
+        <span class="session__role">{{ connexion.role }}</span>
+        <button class="navigation__bouton" type="button" @click="seDeconnecter">Se déconnecter</button>
+      </div>
     </nav>
 
     <main v-if="page === 'jeu'" class="bureau">
@@ -107,8 +141,7 @@ onMounted(async () => {
         </strong>
       </p>
 
-      <button class="bouton" type="button" @click="testAnswer">Envoyer une réponse de test</button>
-      <p v-if="game.lastMessage" class="ligne">{{ game.lastMessage }}</p>
+      <button class="bouton" type="button" @click="testerServeur">Tester le serveur (ping)</button>
 
       <h2 class="journal__titre">Journal</h2>
       <ul class="journal">
@@ -177,6 +210,31 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.session {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+  font-family: system-ui, sans-serif;
+  font-size: 0.85rem;
+}
+
+.session__role {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.session__etat {
+  color: #16a34a;
+}
+
+.session__etat--hors-ligne {
+  color: #d97706;
+}
+
 .liste-pages {
   flex: 1;
   overflow-y: auto;

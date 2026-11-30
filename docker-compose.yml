@@ -15,6 +15,8 @@ services:
       # Retirer cette ligne (ou mettre json) pour des logs bruts.
       LOG_FORMAT: pretty
       IOT_GATEWAY_TOKEN: ${IOT_GATEWAY_TOKEN}
+      # Mot de passe du MJ pour le back-office (obligatoire, à définir dans .env).
+      GM_PASSWORD: ${GM_PASSWORD}
       IOT_AUDIO_SMOKE_TEST: ${IOT_AUDIO_SMOKE_TEST:-0}
       IOT_AUDIO_SMOKE_TRACK: ${IOT_AUDIO_SMOKE_TRACK:-alarm.mp3}
     volumes:

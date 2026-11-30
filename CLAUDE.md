@@ -32,7 +32,7 @@ La documentation est dans `docs/` (index : `docs/README.md`). À lire selon ce q
 2. **Aucune solution ni aucun contenu de jeu dans le code du front.** Tout ce qui est dans le JS est lisible par les joueurs. Le contenu vit dans les YAML, lus par le serveur, qui n'envoie que ce que chaque tablette a le droit de voir. *(Exception provisoire et assumée : le front lit encore les pages YAML au build, cf. `client/src/data/pages.ts`. Ne pas étendre cette exception.)*
 3. **Le moteur prend en entrée un dossier de scénario** : `scenario.yaml` (nœuds + liens), `pages/`, `indices/`, `search.yaml`, `config.yaml` (rôles, mots de passe, nombre de joueurs). La config technique (port, mot de passe du MJ, jeton IoT) est dans `.env`.
 4. **Les rôles sont définis dans `config.yaml`.** Le code n'en connaît aucun.
-5. **Le MJ n'est pas un rôle** : c'est un acteur privilégié, géré uniquement par le module `gm`. Il voit tout, peut tout déclencher, et n'apparaît dans **aucun** fichier du scénario (jamais dans `visible`, `allow`, `pour`).
+5. **Le MJ n'est pas un rôle** : c'est un acteur privilégié, géré uniquement par le module `backoffice`, avec son propre portail (`/backoffice`). C'est lui qui ouvre une partie en chargeant un scénario ; les joueurs la rejoignent avec son **code de 4 caractères** et le mot de passe de leur rôle (`config.yaml`). Il voit tout, peut tout déclencher, et n'apparaît dans **aucun** fichier du scénario (jamais dans `visible`, `allow`, `pour`).
 6. **La visibilité s'écrit avec une seule clé, `visible`** (`roles`, `after`, `before`), sur une page, une partie de page ou un nœud. Plus de `visibleTo` ni de `when`.
 7. **Le back est découpé en modules autour d'un point central, la session.** Aucun module ne parle directement à un autre ; chaque module n'expose qu'un `index.ts`.
 8. **Un journal unique**, natif du moteur. Par défaut, une entrée n'est vue que par le MJ ; les joueurs ne voient que ce qui leur est adressé (`pour`). La mécanique du jeu ne sort jamais chez les joueurs.
@@ -69,9 +69,10 @@ scripts/       outils communs (check-docker.sh)                 tout le monde
 - Logs avec le logger pino (`server/src/logger.ts`), jamais de `console.log` dans `server/src/` (autorisé dans `server/scripts/`). Ne jamais logger un mot de passe ni un jeton.
 
 **Front** (`client/`)
-- Une seule couche parle au serveur (`network/`, aujourd'hui `services/socket.ts`). Les composants n'importent jamais `socket.io-client`.
+- Une seule couche parle au serveur : `network/`. Les composants n'importent jamais `socket.io-client` ni `network/socket.ts` ; ils appellent les fonctions de `network/` et lisent l'état dans `state/`.
+- **L'exemple de référence est la connexion** : `network/connexion.ts` (parle au serveur), `state/connexion.ts` (l'état), `shells/Connexion.vue` (l'écran). Toute nouvelle liaison avec le serveur (pages, commandes…) suit le même modèle.
 - Aucun texte de jeu en dur dans un `.vue` : un template affiche des données reçues. Pas de `v-html` sur du texte venant du serveur ou du MJ (exception : le formatage `**gras**` maîtrisé de `data/texte.ts`).
-- Connexion : un écran envoie `io({ auth: { password } })`, garde le jeton reçu dans `welcome`, et revient à l'écran de connexion si le serveur refuse le jeton.
+- Connexion (déjà faite) : `io({ auth: { code, password } })`, jeton reçu dans `welcome` gardé dans le navigateur, retour à l'écran de connexion si le serveur refuse le jeton ou envoie `partie:terminee`. Le back-office du MJ (`/backoffice`) suit le même modèle : `network/backoffice.ts`, `state/backoffice.ts`, `shells/BackOffice.vue`.
 
 **IoT** (`iot-gateway/`, `server/src/modules/iot/`)
 - Le gateway est un exécuteur : il ne connaît ni le scénario ni les noms de cues ; il n'importe que `@escape/shared/iot`.
@@ -95,12 +96,13 @@ scripts/       outils communs (check-docker.sh)                 tout le monde
 npm install                 # installer (à refaire si package-lock.json a changé)
 cp .env.example .env        # première fois ; ne jamais commiter .env
 npm run dev                 # shared + serveur + front (front : localhost:5173), sans partie lancée
-npm run dev:demo            # idem, avec une partie de démo lancée (en attendant le MJ, étape 6)
+npm run dev:demo            # idem, avec une partie de démo déjà lancée (code DEMO), sans passer par le back-office
+npm run mj -w @escape/server -- charger demo "Équipe"   # faux MJ : ouvrir une partie (affiche le code)
 npm run dev:gateway         # le gateway IoT, dans un autre terminal
 npm test                    # tests du serveur et du gateway
 npm run typecheck           # TypeScript, tous les paquets
 npm run demo                # une partie de démonstration dans le terminal
-npm run tablette -w @escape/server -- ops123   # une fausse tablette
+npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette
 npm run check               # typecheck + tests + build
 npm run check:docker        # images Docker + démarrage + vérifications (≈ 1 min)
 ```
@@ -118,7 +120,8 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - que les images se construisent et que `game` et `gateway` démarrent et restent en marche ;
    - que le serveur répond, charge le scénario et sert le front ;
    - que le gateway IoT se connecte, et que son bus HTTP (clavier, porte) répond et exige son jeton ;
-   - qu'une tablette se connecte avec un mot de passe de rôle et qu'un mauvais mot de passe est refusé ;
+   - que le MJ ouvre et lance une partie depuis le back-office, et qu'avant, aucune tablette ne peut entrer ;
+   - qu'une tablette se connecte avec le code de la partie et un mot de passe de rôle, et qu'un mauvais mot de passe est refusé ;
    - qu'une tablette reçoit les pages de son rôle, et pas celles d'un autre rôle ;
    - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
@@ -136,7 +139,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
 - Après un push, vérifier que la CI passe (onglet **Actions** du dépôt, ou `gh run list` si `gh` est installé).
 - Si la CI échoue sur `main`, c'est la priorité : corriger tout de suite, ou annuler son commit (`git revert`, jamais `push --force`) et prévenir l'utilisateur.
 - Modifier `scripts/check-docker.sh` ou `docker-compose.yml`, c'est modifier ce que lance la CI : penser aux machines de GitHub (pas de carte son, d'où `IOT_SOUND_DEVICE`, et des délais à prévoir).
-- Le contrôle Docker ajoute `scripts/compose.check.yml`, qui active la partie de démo pour pouvoir jouer une action. Ne jamais mettre `DEMO_SESSION` dans `docker-compose.yml`.
+- Le contrôle Docker fournit son propre `GM_PASSWORD` et joue le vrai parcours du back-office (charger `demo`, lancer) avec le faux MJ. Ne jamais mettre `DEMO_SESSION` dans `docker-compose.yml`, ni une valeur de `GM_PASSWORD` (il y est seulement transmis depuis `.env`).
 
 ## 8. Ce qu'il ne faut jamais faire
 

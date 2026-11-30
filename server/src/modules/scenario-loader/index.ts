@@ -3,7 +3,7 @@
  * s'il contient une erreur. Seule porte d'entrée du module.
  *
  * Lu aujourd'hui : config.yaml (étape 1) et pages/ (étape 2).
- * À venir : scenario.yaml (étape 4), indices/ (étape 7), search.yaml (étape 9).
+ * À venir : scenario.yaml (étape 5), indices/ (étape 7), search.yaml (étape 9).
  */
 import type { ScenarioConfig } from './config.js'
 import { loadConfig } from './config.js'

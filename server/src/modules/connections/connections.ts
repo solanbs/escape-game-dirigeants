@@ -1,30 +1,36 @@
 /**
- * Branche les tablettes sur Socket.IO (namespace principal).
- * Le namespace /iot a sa propre authentification (module iot) : il n'est pas concerné.
+ * Branche les tablettes des joueurs sur Socket.IO (namespace principal).
+ * Le MJ (namespace /backoffice) et le gateway (namespace /iot) ont chacun le leur.
  *
  * connections ne décide rien : il identifie la tablette, transmet ses demandes
  * à la session (le point central) et lui renvoie les réponses.
+ *
+ * Une tablette ne peut se connecter que si une partie est ouverte : elle donne
+ * le code de la partie et le mot de passe d'un rôle (config.yaml du scénario chargé).
  */
 import type { Logger } from 'pino'
 import type { Server, Socket } from 'socket.io'
 import { z } from 'zod'
-import type { CommandResult, PageUpdate, PageWatchResult, PlayerRole, Welcome } from '@escape/shared'
-import type { ScenarioConfig } from '../scenario-loader/index.js'
+import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, PlayerRole, Welcome } from '@escape/shared'
 import type { SessionManager } from '../session/index.js'
-import type { Seats } from './seats.js'
+import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
-  config: ScenarioConfig
-  seats: Seats
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'dispatch'>
+  session: Pick<SessionManager, 'page' | 'dispatch' | 'info' | 'config'>
   log: Logger
+  /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
+  onTabletsChanged?: () => void
 }
 
-/** Ce que connections offre à la session (ses « sorties »). */
+/** Ce que connections offre à la session (ses « sorties ») et au reste du serveur. */
 export type Connections = {
+  /** La partie s'ouvre ou se termine : recréer les places, renvoyer les joueurs d'une partie finie. */
+  sessionChanged(): void
   /** L'état a changé : renvoyer aux tablettes les pages regardées qui ont changé. */
   pagesChanged(): void
+  /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
+  places(): Record<string, PlacesRole>
 }
 
 const PageRequestSchema = z.object({ url: z.string().min(1) }).strict()
@@ -32,34 +38,78 @@ const CommandSchema = z
   .object({ node: z.string().min(1), input: z.string().min(1), payload: z.unknown().optional() })
   .strict()
 
-type SocketData = { role: string; token: string }
+type SocketData = { role: string; token: string; sessionId: string }
 
 /** Les pages regardées par une tablette, avec la dernière version envoyée (JSON). */
 type Watcher = { socket: Socket; role: string; pages: Map<string, string> }
 
-export function attachConnections(io: Server, { config, seats, session, log }: ConnectionsDeps): Connections {
+export function attachConnections(io: Server, { session, log, onTabletsChanged }: ConnectionsDeps): Connections {
   const watchers = new Map<string, Watcher>()
+  /** Les places de la partie ouverte (null sans partie). */
+  let seats: Seats | null = null
+  /** Id de la partie à laquelle appartiennent ces places. */
+  let seatsSession: string | null = null
 
-  // 1. À l'ouverture du socket : mot de passe ou jeton → rôle, ou refus.
+  /** Aligne les places sur la partie ouverte ; renvoie les joueurs d'une partie qui n'existe plus. */
+  function syncSeats(): void {
+    const info = session.info
+    const openId = info && info.status !== 'ended' ? info.id : null
+    if (openId === seatsSession) return
+
+    for (const { socket } of watchers.values()) {
+      const message: PartieTerminee = { message: 'La partie est terminée.' }
+      socket.emit('partie:terminee', message)
+      socket.disconnect(true)
+    }
+    seats = openId ? createSeats(session.config!) : null
+    seatsSession = openId
+  }
+  syncSeats()
+
+  /** Places par rôle, dans l'ordre de config.yaml. */
+  function places(): Record<string, PlacesRole> {
+    const config = session.config
+    if (!config || !seats) return {}
+    const connected = seats.connected()
+    return Object.fromEntries(
+      Object.entries(config.roles).map(([role, r]) => [role, { max: r.joueurs.max, connectes: connected[role] ?? 0 }]),
+    )
+  }
+
+  /** Envoie l'état de la partie (salle d'attente) à toutes les tablettes connectées. */
+  function broadcastEtat(): void {
+    const info = session.info
+    if (!info || !seats) return
+    const etat: EtatPartie = { equipe: info.teamName, statut: info.status, roles: places() }
+    io.emit('partie:etat', etat)
+  }
+
+  // 1. À l'ouverture du socket : (code + mot de passe) ou jeton → rôle, ou refus.
   io.use((socket, next) => {
-    const auth = (socket.handshake.auth ?? {}) as { password?: unknown; token?: unknown }
-
-    const result =
-      typeof auth.token === 'string'
-        ? seats.resume(auth.token)
-        : typeof auth.password === 'string'
-          ? seats.login(auth.password)
-          : ({ ok: false, error: 'mot de passe requis' } as const)
+    const auth = (socket.handshake.auth ?? {}) as { code?: unknown; password?: unknown; token?: unknown }
+    const result = authenticate(auth)
 
     if (!result.ok) {
       log.warn({ socketId: socket.id, raison: result.error }, 'connexion refusée')
       return next(new Error(result.error))
     }
 
-    const data: SocketData = { role: result.role, token: result.token }
+    const data: SocketData = { role: result.role, token: result.token, sessionId: seatsSession! }
     socket.data = data
     next()
   })
+
+  function authenticate(auth: { code?: unknown; password?: unknown; token?: unknown }): SeatResult {
+    if (typeof auth.token === 'string') {
+      return seats ? seats.resume(auth.token) : { ok: false, error: 'jeton inconnu' }
+    }
+    if (typeof auth.code !== 'string' || typeof auth.password !== 'string') {
+      return { ok: false, error: 'code de partie et mot de passe requis' }
+    }
+    if (!seats) return { ok: false, error: 'aucune partie ouverte' }
+    if (auth.code.trim().toUpperCase() !== session.info!.code) return { ok: false, error: 'code de partie inconnu' }
+    return seats.login(auth.password)
+  }
 
   // 2. Connexion acceptée : salle du rôle + welcome.
   io.on('connection', (socket) => {
@@ -68,9 +118,11 @@ export function attachConnections(io: Server, { config, seats, session, log }: C
     watchers.set(socket.id, watcher)
 
     void socket.join(role)
-    const welcome: Welcome = { role, ecran: config.roles[role]!.ecran, token }
+    const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token }
     socket.emit('welcome', welcome)
-    log.info({ role, socketId: socket.id, connectes: seats.connected() }, 'tablette connectée')
+    log.info({ role, socketId: socket.id, connectes: seats?.connected() }, 'tablette connectée')
+    broadcastEtat()
+    onTabletsChanged?.()
 
     // 3. Une page demandée : la session la renvoie filtrée pour ce rôle, ou rien.
     //    La tablette la regarde désormais : elle recevra ses mises à jour.
@@ -114,21 +166,28 @@ export function attachConnections(io: Server, { config, seats, session, log }: C
           node,
           input,
           payload: value,
-          // Rôle lu dans config.yaml ; le type deviendra un simple texte à l'étape 4.
+          // Rôle lu dans config.yaml ; le type deviendra un simple texte à l'étape 5.
           from: { kind: 'player', role: role as PlayerRole, deviceId: socket.id },
         }),
       )
     })
 
-    // 6. Déconnexion : la place est libérée, le jeton reste valable.
+    // 6. Déconnexion : la place est libérée, le jeton reste valable (pour cette partie).
     socket.on('disconnect', (reason) => {
       watchers.delete(socket.id)
-      seats.leave(token)
-      log.info({ role, socketId: socket.id, raison: reason, connectes: seats.connected() }, 'tablette déconnectée')
+      if ((socket.data as SocketData).sessionId === seatsSession) seats?.leave(token)
+      log.info({ role, socketId: socket.id, raison: reason, connectes: seats?.connected() }, 'tablette déconnectée')
+      broadcastEtat()
+      onTabletsChanged?.()
     })
   })
 
   return {
+    sessionChanged() {
+      syncSeats()
+      broadcastEtat()
+    },
+
     pagesChanged() {
       for (const { socket, role, pages } of watchers.values()) {
         for (const [url, last] of pages) {
@@ -142,5 +201,7 @@ export function attachConnections(io: Server, { config, seats, session, log }: C
         }
       }
     },
+
+    places,
   }
 }

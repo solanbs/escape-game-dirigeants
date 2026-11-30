@@ -5,5 +5,7 @@
  */
 export { GameError, SessionManager } from './SessionManager.js'
 export type { SessionDeps } from './SessionManager.js'
-export { makeSessionId, slugify } from './sessionId.js'
+export { CODE_ALPHABET, makeGameCode, makeSessionId, slugify } from './sessionId.js'
+export { createGameLoader } from './games.js'
+export type { GameLoader, LoadedGame } from './games.js'
 export type { Outputs, Session, SessionRepo } from './ports.js'

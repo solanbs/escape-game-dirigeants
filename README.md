@@ -10,7 +10,12 @@ La documentation est dans [docs/](./docs/README.md). Les règles de travail comm
 npm install
 cp .env.example .env      # puis ajuster si besoin
 npm run dev               # shared + serveur + front
-npm run dev:demo          # idem, avec une partie de démonstration déjà lancée
+npm run dev:demo          # idem, avec une partie de démonstration déjà lancée (code DEMO)
+```
+
+Pour jouer : le MJ ouvre **http://localhost:5173/backoffice**, se connecte (identifiant `mj`, mot de passe `GM_PASSWORD` du `.env`, obligatoire), charge un scénario et lance la partie. Les tablettes ouvrent **http://localhost:5173** et saisissent le code de la partie et le mot de passe de leur rôle (`scenarios/<scénario>/config.yaml`).
+
+```bash
 npm run dev:gateway       # dans un autre terminal, si on teste l'IoT
 ```
 
@@ -28,7 +33,7 @@ npm run check        # typecheck + tests + build
 npm run check:docker # images Docker, démarrage et vérifications : obligatoire avant chaque push
 ```
 
-Les mots de passe des rôles du scénario de démonstration sont dans `scenarios/demo/config.yaml`.
+Deux scénarios se chargent depuis le back-office : la démo du moteur et Carbona Racing Team (red team, 1 master + 4 ops, énigmes pas encore branchées). Les mots de passe des rôles sont dans le `config.yaml` de chacun. Le faux MJ : `npm run mj -w @escape/server -- etat | charger demo "Équipe" | lancer | terminer`.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm run check` et `npm run check:docker` sur chaque push sur `main` et chaque pull request.
 

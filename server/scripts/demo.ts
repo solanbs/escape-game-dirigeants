@@ -7,13 +7,12 @@
 import { pino } from 'pino'
 import pretty from 'pino-pretty'
 import type { Role } from '@escape/shared'
-import { createEngine } from '../src/modules/timeline/index.js'
+import { join } from 'node:path'
 import type { Actor } from '../src/modules/timeline/index.js'
-import { registry } from '../src/modules/timeline/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
 import { demoScenario } from '../src/scenarios/demo.js'
 import type { Outputs } from '../src/modules/session/index.js'
-import { SessionManager } from '../src/modules/session/index.js'
+import { createGameLoader, SessionManager } from '../src/modules/session/index.js'
 
 // Logger synchrone pour que les logs s'affichent dans l'ordre avec les console.log.
 const log = pino(
@@ -23,15 +22,16 @@ const log = pino(
 
 // Fausses sorties : à la place de Socket.IO et du module IoT, on affiche.
 const outputs: Outputs = {
+  sessionChanged: () => {},
   pushViews: () => {},
   pagesChanged: () => {},
   notify: (to, message) => console.log(`   📣 toast pour [${to.join(', ')}] : ${message}`),
   cue: (name) => console.log(`   🔌 IoT : cue « ${name} » (lumières + son)`),
 }
 
-const engine = createEngine(demoScenario, registry)
+const games = createGameLoader(join(import.meta.dirname, '../../scenarios'), { demo: demoScenario })
 const repo = new MemorySessionRepo()
-const game = new SessionManager({ engine, repo, outputs, log })
+const game = new SessionManager({ games, repo, outputs, log })
 
 const master: Actor = { kind: 'player', role: 'master', deviceId: 'tab-fixe-1' }
 const ops: Actor = { kind: 'player', role: 'ops', deviceId: 'tab-1' }
@@ -54,7 +54,7 @@ function show(role: Role) {
 // ---------------------------------------------------------------------------
 
 step('Le MJ crée la session')
-game.create('Les Requins')
+game.create('Les Requins', 'demo')
 show('master')
 
 step('Une tablette essaie avant le début → refusé')

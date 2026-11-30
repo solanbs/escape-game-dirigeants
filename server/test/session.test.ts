@@ -1,31 +1,115 @@
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
-import { beforeEach, describe, it } from 'vitest'
-import { loadConfig, loadPages } from '../src/modules/scenario-loader/index.js'
-import { createEngine } from '../src/modules/timeline/index.js'
-import { registry } from '../src/modules/timeline/index.js'
+import { afterEach, beforeEach, describe, it } from 'vitest'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
-import { demoScenario } from '../src/scenarios/demo.js'
-import { GameError, SessionManager } from '../src/modules/session/index.js'
-import { makeSessionId } from '../src/modules/session/index.js'
-import { fakeOutputs, gm, master, ops, silentLog } from './helpers.js'
+import { ScenarioError } from '../src/modules/scenario-loader/index.js'
+import { CODE_ALPHABET, GameError, makeGameCode, makeSessionId, SessionManager } from '../src/modules/session/index.js'
+import { demoGames, fakeOutputs, gamesWithBrokenScenario, gm, master, ops, silentLog } from './helpers.js'
 
-const engine = createEngine(demoScenario, registry)
 const fixedNow = () => new Date(2026, 10, 9, 14, 30)
 
 function setup() {
   const repo = new MemorySessionRepo()
   const { outputs, calls } = fakeOutputs()
-  const game = new SessionManager({ engine, repo, outputs, log: silentLog, now: fixedNow })
+  const game = new SessionManager({ games: demoGames(), repo, outputs, log: silentLog, now: fixedNow, newCode: () => 'K7QX' })
   const play = (from: typeof master, nodeId: string, input: string, payload?: unknown) =>
     game.dispatch({ node: nodeId, input, payload, from })
   const visible = (role: 'master' | 'ops' | 'gm') => game.viewFor(role).nodes.map((e) => e.id)
   return { repo, calls, game, play, visible }
 }
 
-describe('id de session', () => {
-  it('date + heure + nom d’équipe', () => {
+describe('identifiants', () => {
+  it('id de session : date + heure + nom d’équipe', () => {
     assert.equal(makeSessionId(fixedNow(), "Les Élèves d'Été !"), '2026-11-09_14h30_les-eleves-d-ete')
+  })
+
+  it('code de partie : 4 caractères, sans caractères ambigus', () => {
+    for (let i = 0; i < 200; i++) {
+      const code = makeGameCode()
+      assert.match(code, /^[A-Z0-9]{4}$/)
+      for (const c of code) assert.ok(CODE_ALPHABET.includes(c))
+      assert.ok(!/[01OIL]/.test(code))
+    }
+  })
+})
+
+describe('ouverture d’une partie (le MJ charge un scénario)', () => {
+  let t: ReturnType<typeof setup>
+  beforeEach(() => {
+    t = setup()
+  })
+
+  it('sans partie : pas de config, pas de page, aucune action', () => {
+    assert.equal(t.game.isOpen, false)
+    assert.equal(t.game.config, null)
+    assert.equal(t.game.page('ops', 'linkedin.com/in/david-ecnasiol'), null)
+    assert.deepEqual(t.play(master, 'mailDavid', 'send'), { ok: false, message: 'Aucune partie en cours' })
+  })
+
+  it('charger un scénario ouvre une partie en attente, avec un code et la config des rôles', () => {
+    const info = t.game.create('Les Requins', 'demo')
+    assert.equal(info.code, 'K7QX')
+    assert.equal(info.status, 'lobby')
+    assert.equal(info.scenarioId, 'demo')
+    assert.deepEqual(Object.keys(t.game.config!.roles), ['master', 'ops'])
+    assert.ok(t.calls.sessionChanged > 0)
+  })
+
+  it('le code peut être imposé (partie de démonstration)', () => {
+    assert.equal(t.game.create('A', 'demo', { code: 'DEMO' }).code, 'DEMO')
+  })
+
+  it('un scénario inconnu est refusé avec un message clair', () => {
+    assert.throws(() => t.game.create('A', 'nexiste-pas'), /scénario inconnu/)
+    assert.throws(() => t.game.create('A', '../server'), /scénario inconnu/)
+    assert.equal(t.game.isOpen, false)
+  })
+
+  it('le scénario Carbona (red team) se charge : 1 master, 4 ops', () => {
+    t.game.create('A', 'scenario1_red_team')
+    const roles = t.game.config!.roles
+    assert.deepEqual(Object.keys(roles), ['master', 'ops'])
+    assert.equal(roles.master!.joueurs.max, 1)
+    assert.equal(roles.ops!.joueurs.max, 4)
+    assert.ok(t.game.page('ops', 'linkedin.com/in/david-ecnasiol'))
+  })
+})
+
+describe('scénario invalide', () => {
+  let broken: ReturnType<typeof gamesWithBrokenScenario>
+  let game: SessionManager
+  beforeEach(() => {
+    broken = gamesWithBrokenScenario()
+    game = new SessionManager({ games: broken.games, repo: new MemorySessionRepo(), outputs: fakeOutputs().outputs, log: silentLog })
+  })
+  afterEach(() => broken.cleanup())
+
+  it('est refusé au chargement, avec le fichier en cause', () => {
+    assert.throws(() => game.create('A', 'casse'), (err) => err instanceof GameError && /config\.yaml/.test(err.message))
+    assert.equal(game.isOpen, false)
+  })
+
+  it('apparaît dans la liste, invalide, avec ses erreurs', () => {
+    const list = game.scenarios()
+    assert.ok(list.find((s) => s.id === 'demo')?.valide)
+    const casse = list.find((s) => s.id === 'casse')
+    assert.equal(casse?.valide, false)
+    assert.ok(casse!.erreurs.some((e) => e.includes('config.yaml')))
+  })
+})
+
+describe('lancement', () => {
+  it('un scénario devenu invalide depuis son chargement empêche le lancement', () => {
+    const real = demoGames()
+    let cassé = false
+    const games = { list: real.list, load: (id: string) => {
+      if (cassé) throw new ScenarioError(`${id}/config.yaml`, ['YAML invalide'])
+      return real.load(id)
+    } }
+    const game = new SessionManager({ games, repo: new MemorySessionRepo(), outputs: fakeOutputs().outputs, log: silentLog })
+    game.create('A', 'demo')
+    cassé = true
+    assert.throws(() => game.start(), /devenu invalide, partie non lancée/)
+    assert.equal(game.info?.status, 'lobby')
   })
 })
 
@@ -36,33 +120,35 @@ describe('cycle de vie', () => {
   })
 
   it('refuse les actions tant que la partie n’a pas démarré', () => {
-    t.game.create('Les Requins')
+    t.game.create('Les Requins', 'demo')
     assert.equal(t.play(master, 'alarmPanel', 'submit', 'SuperSecure1234').ok, false)
     assert.deepEqual(t.visible('master'), [])
   })
 
   it('une seule partie ouverte à la fois', () => {
-    t.game.create('A')
-    assert.throws(() => t.game.create('B'), GameError)
+    t.game.create('A', 'demo')
+    assert.throws(() => t.game.create('B', 'demo'), GameError)
     t.game.end()
-    assert.doesNotThrow(() => t.game.create('B'))
+    assert.equal(t.game.isOpen, false)
+    assert.doesNotThrow(() => t.game.create('B', 'demo'))
   })
 
   it('en pause, seuls les joueurs sont bloqués', () => {
-    t.game.create('A')
+    t.game.create('A', 'demo')
     t.game.start()
     t.game.pause()
     assert.deepEqual(t.play(master, 'alarmPanel', 'submit', 'x'), { ok: false, message: 'Partie en pause' })
     assert.equal(t.play(gm, 'shell', 'enable').ok, true)
   })
 
-  it('reprend la session active au redémarrage', () => {
-    t.game.create('A')
+  it('reprend la partie active au redémarrage, avec son scénario', () => {
+    t.game.create('A', 'demo')
     t.game.start()
     t.play(master, 'alarmPanel', 'submit', 'SuperSecure1234')
 
-    const restarted = new SessionManager({ engine, repo: t.repo, outputs: fakeOutputs().outputs, log: silentLog, now: fixedNow })
+    const restarted = new SessionManager({ games: demoGames(), repo: t.repo, outputs: fakeOutputs().outputs, log: silentLog, now: fixedNow })
     assert.equal(restarted.info?.id, '2026-11-09_14h30_a')
+    assert.equal(restarted.info?.code, 'K7QX')
     assert.ok(restarted.viewFor('master').nodes.some((e) => e.id === 'maelSession'))
   })
 })
@@ -70,7 +156,7 @@ describe('cycle de vie', () => {
 describe('scénario de démo, de bout en bout', () => {
   it('alarme → session de Maël → (root + plans) → exfiltration', () => {
     const { game, play, visible, calls, repo } = setup()
-    game.create('Les Requins')
+    game.create('Les Requins', 'demo')
     game.start()
 
     assert.deepEqual(visible('master'), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
@@ -104,11 +190,8 @@ describe('scénario de démo, de bout en bout', () => {
 
 describe('pages et sorties déclenchées', () => {
   it('une page change quand le master envoie le mail, et les sorties sont prévenues', () => {
-    const dir = join(import.meta.dirname, '../../scenarios/demo')
-    const pages = loadPages(dir, loadConfig(dir))
-    const { outputs, calls } = fakeOutputs()
-    const game = new SessionManager({ engine, repo: new MemorySessionRepo(), outputs, log: silentLog, now: fixedNow, pages })
-    game.create('A')
+    const { game, calls } = setup()
+    game.create('A', 'demo')
     game.start()
 
     const ids = () => (game.page('ops', 'linkedin.com/in/david-ecnasiol')!.data as { activite: { id: string }[] }).activite.map((p) => p.id)
@@ -118,5 +201,12 @@ describe('pages et sorties déclenchées', () => {
     game.dispatch({ node: 'mailDavid', input: 'send', from: master })
     assert.ok(ids().includes('anciens-salaries'))
     assert.ok(calls.pagesChanged > avant)
+  })
+
+  it('après la fin de la partie, plus aucune page', () => {
+    const { game } = setup()
+    game.create('A', 'demo')
+    game.end()
+    assert.equal(game.page('ops', 'linkedin.com/in/david-ecnasiol'), null)
   })
 })

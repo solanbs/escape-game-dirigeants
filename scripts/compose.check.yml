@@ -1,7 +1,0 @@
-# Complément de docker-compose.yml, utilisé UNIQUEMENT par scripts/check-docker.sh.
-# Active la partie de démonstration, pour que le contrôle puisse jouer une action
-# (le master envoie le mail). Ne jamais l'ajouter au docker-compose.yml principal.
-services:
-  game:
-    environment:
-      DEMO_SESSION: "1"

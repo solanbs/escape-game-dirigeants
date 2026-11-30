@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "demo": "tsx scripts/demo.ts",
     "tablette": "tsx scripts/tablette.ts",
+    "mj": "tsx --env-file-if-exists=../.env scripts/mj.ts",
     "typecheck": "tsc -p tsconfig.test.json"
   },
   "dependencies": {

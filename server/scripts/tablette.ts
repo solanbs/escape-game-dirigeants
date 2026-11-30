@@ -1,7 +1,8 @@
 /**
  * Fausse tablette, pour tester le serveur sans front.
  *
- *   npm run tablette -w @escape/server -- ops123              (mot de passe d'un rôle)
+ *   npm run tablette -w @escape/server -- ops123              (mot de passe d'un rôle, code DEMO)
+ *   npm run tablette -w @escape/server -- ops123 --code K7QX  (code de la partie ouverte par le MJ)
  *   npm run tablette -w @escape/server -- --token <jeton>     (reconnexion)
  *   … -- ops123 --page linkedin.com/in/david-ecnasiol          (regarde une page, affiche ses mises à jour)
  *   … -- master123 --cmd mailDavid.send                        (envoie une action : noeud.entrée[=valeur])
@@ -18,13 +19,16 @@ const pageIndex = args.indexOf('--page')
 const pageUrl = pageIndex >= 0 ? args[pageIndex + 1] : undefined
 const cmdIndex = args.indexOf('--cmd')
 const cmdArg = cmdIndex >= 0 ? args[cmdIndex + 1] : undefined
+const codeIndex = args.indexOf('--code')
+/** Code de la partie : celui donné par le back-office, ou DEMO (serveur lancé avec --demo). */
+const code = codeIndex >= 0 ? args[codeIndex + 1]! : (process.env.CODE ?? 'DEMO')
 const url = process.env.SERVER_URL ?? 'http://localhost:3000'
 
 let auth: AuthPayload
 if (args[0] === '--token' && args[1]) auth = { token: args[1] }
-else if (args[0] && !args[0].startsWith('--')) auth = { password: args[0] }
+else if (args[0] && !args[0].startsWith('--')) auth = { code, password: args[0] }
 else {
-  console.error('usage : tablette.ts <mot de passe>   ou   tablette.ts --token <jeton>')
+  console.error('usage : tablette.ts <mot de passe> [--code K7QX]   ou   tablette.ts --token <jeton>')
   process.exit(2)
 }
 
@@ -84,7 +88,7 @@ socket.on('connect_error', (err) => {
   // mot de passe, comme le front reviendra à l'écran de connexion.
   if (err.message === 'jeton inconnu' && password) {
     console.log(`[${heure()}] ↩️  jeton refusé, reconnexion avec le mot de passe`)
-    socket.auth = { password }
+    socket.auth = { code, password }
     socket.connect()
     return
   }
@@ -97,8 +101,13 @@ socket.on('disconnect', (reason) => {
   console.log(`[${heure()}] ⚠️  déconnectée (${reason}), nouvelle tentative…`)
 })
 
+socket.on('partie:terminee', (fin: { message: string }) => {
+  console.log(`[${heure()}] 🏁 ${fin.message}`)
+  process.exit(0)
+})
+
 socket.onAny((event: string, ...payload: unknown[]) => {
-  if (event !== 'welcome' && event !== 'page:update') console.log(`[${heure()}] 📨 ${event}`, ...payload)
+  if (!['welcome', 'page:update', 'partie:terminee'].includes(event)) console.log(`[${heure()}] 📨 ${event}`, ...payload)
 })
 
 process.on('SIGINT', () => {
