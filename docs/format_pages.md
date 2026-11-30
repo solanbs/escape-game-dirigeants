@@ -130,7 +130,7 @@ C'est **le seul moteur de recherche du jeu** : les barres de recherche des autre
 
 Les `url` des résultats doivent correspondre aux `url` des pages : le serveur refuse de démarrer sinon, ou si une expression régulière est invalide. **Changer l'`url` d'une page oblige à mettre `search.yaml` à jour.**
 
-Pour l'instant, le faux Google utilise encore des résultats écrits dans le code du front (`client/src/data/fakeSite.ts`) ; il passera à `search.yaml` quand le serveur saura y répondre (plan-back.md, étape 9).
+Pour l'instant, le front lit `search.yaml` directement (provisoire, `client/src/data/recherches.ts`) ; il passera par le serveur et son moteur quand l'étape 9 de plan-back.md sera faite.
 
 ## Ce qui n'est pas dans les pages
 
