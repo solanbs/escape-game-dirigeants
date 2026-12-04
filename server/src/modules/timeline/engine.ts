@@ -4,7 +4,8 @@
  * Il ne connaît ni Socket.IO, ni l'IoT, ni le stockage. Il reçoit un état et
  * une entrée, et renvoie le nouvel état, des effets et une trace.
  */
-import type { NodeView, Role } from '@escape/shared'
+import type { NodeView } from '@escape/shared'
+import { z } from 'zod'
 import type {
   Actor,
   AnyNodeType,
@@ -20,6 +21,10 @@ import type {
   Scenario,
   TraceEntry,
 } from './types.js'
+import { EngineError } from './types.js'
+
+// Les erreurs de config des nœuds sont lues par l'équipe scénario et le MJ : en français.
+z.config(z.locales.fr())
 
 /** Entrées présentes sur tous les nœuds, gérées par le moteur. */
 const BUILTIN_INPUTS = ['enable', 'disable']
@@ -54,12 +59,21 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
   const errors: string[] = []
   const compiled = new Map<string, Compiled>()
 
-  for (const [id, def] of Object.entries(scenario.nodes)) {
-    const type = registry.get(def.type)
+  for (const [id, raw] of Object.entries(scenario.nodes)) {
+    const type = registry.get(raw.type)
     if (!type) {
-      errors.push(`${id} : type inconnu « ${def.type} »`)
+      errors.push(`${id} : type inconnu « ${raw.type} » (types : ${[...registry.keys()].join(', ')})`)
       continue
     }
+    // La config doit correspondre à son type ; les valeurs par défaut sont ajoutées ici.
+    const parsed = type.config.safeParse(raw.config ?? {})
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        errors.push(`${[id, 'config', ...issue.path.map(String)].join('.')} : ${issue.message}`)
+      }
+      continue
+    }
+    const def: NodeDef = { ...raw, config: parsed.data }
     const handlers = typeof type.inputs === 'function' ? type.inputs(def.config) : type.inputs
     compiled.set(id, { def, type, handlers })
   }
@@ -79,6 +93,9 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     }
     const s = compiled.get(src.node)
     const d = compiled.get(dst.node)
+    // Nœud présent mais refusé plus haut (type ou config) : déjà signalé.
+    if (!s && scenario.nodes[src.node]) continue
+    if (!d && scenario.nodes[dst.node]) continue
     if (!s) errors.push(`lien ${from} → ${to} : nœud « ${src.node} » inconnu`)
     else if (!s.type.outputs.includes(src.port))
       errors.push(
@@ -95,9 +112,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     linksFrom.set(from, list)
   }
 
-  if (errors.length > 0) {
-    throw new Error(`Scénario « ${scenario.id} » invalide :\n  - ${errors.join('\n  - ')}`)
-  }
+  if (errors.length > 0) throw new EngineError(errors)
 
   // -------------------------------------------------------------------------
 
@@ -213,22 +228,27 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       return { state: next, effects, trace, result }
     },
 
-    view(state, role): NodeView[] {
+    view(state, canSee): NodeView[] {
       const views: NodeView[] = []
       for (const [id, c] of compiled) {
         const rt = state.nodes[id]
-        if (!rt) continue
-
-        // Le MJ voit tout, y compris l'état brut et les nœuds inactifs.
-        if (role === 'gm') {
-          views.push({ id, type: c.type.name, enabled: rt.enabled, data: rt.data })
-          continue
-        }
-
-        if (!rt.enabled || !c.type.view || !c.def.visibleTo?.includes(role)) continue
+        if (!rt || !rt.enabled || !c.type.view || !canSee(c.def)) continue
         views.push({ id, type: c.type.name, enabled: true, data: c.type.view(rt.data, c.def.config) })
       }
       return views
+    },
+
+    gmView(state): NodeView[] {
+      const views: NodeView[] = []
+      for (const [id, c] of compiled) {
+        const rt = state.nodes[id]
+        if (rt) views.push({ id, type: c.type.name, enabled: rt.enabled, data: rt.data })
+      }
+      return views
+    },
+
+    rolesInConfigs() {
+      return Object.fromEntries([...compiled].map(([id, c]) => [id, c.type.roles?.(c.def.config) ?? []]))
     },
 
     outputs() {

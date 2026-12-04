@@ -11,7 +11,7 @@
 import type { Logger } from 'pino'
 import type { Server, Socket } from 'socket.io'
 import { z } from 'zod'
-import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, PlayerRole, Welcome } from '@escape/shared'
+import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, Welcome } from '@escape/shared'
 import type { SessionManager } from '../session/index.js'
 import { createSeats, type SeatResult, type Seats } from './seats.js'
 
@@ -167,7 +167,7 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
           input,
           payload: value,
           // Rôle lu dans config.yaml ; le type deviendra un simple texte à l'étape 5.
-          from: { kind: 'player', role: role as PlayerRole, deviceId: socket.id },
+          from: { kind: 'player', role, deviceId: socket.id },
         }),
       )
     })

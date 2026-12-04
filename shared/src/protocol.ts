@@ -7,11 +7,12 @@
 // Rôles
 // ---------------------------------------------------------------------------
 
-/** Rôle d'un appareil. Le rôle appartient à l'appareil, pas au joueur. */
-export type Role = 'master' | 'ops' | 'gm'
-
-/** Rôles tenus par les joueurs (tout sauf le maître du jeu). */
-export type PlayerRole = Exclude<Role, 'gm'>
+/**
+ * Rôle d'une tablette (master, ops…). Le rôle appartient à l'appareil, pas au joueur.
+ * Les rôles sont définis dans le config.yaml de chaque scénario : le code n'en connaît aucun.
+ * Le MJ n'est pas un rôle (il passe par le back-office).
+ */
+export type Role = string
 
 // ---------------------------------------------------------------------------
 // Session

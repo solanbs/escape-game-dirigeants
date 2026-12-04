@@ -16,7 +16,6 @@ import { attachConnections, type Connections } from './modules/connections/index
 import { createIot } from './modules/iot/index.js'
 import { MemorySessionRepo } from './modules/persistence/index.js'
 import { createGameLoader, SessionManager } from './modules/session/index.js'
-import { deroules } from './scenarios/index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 /** Racine du dépôt (le même chemin depuis server/src en dev et server/dist en prod). */
@@ -35,8 +34,7 @@ const isProd = process.env.NODE_ENV === 'production'
 const resolveFromRoot = (path: string) => (isAbsolute(path) ? path : join(repoRoot, path))
 const scenariosDir = resolveFromRoot(process.env.SCENARIOS_DIR ?? 'scenarios')
 
-// Le déroulé (nœuds + liens) de chaque scénario, en TypeScript jusqu'à scenario.yaml (étape 5).
-const games = createGameLoader(scenariosDir, deroules)
+const games = createGameLoader(scenariosDir)
 
 const catalogue = games.list()
 for (const s of catalogue.filter((s) => !s.valide)) {

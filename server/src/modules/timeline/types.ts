@@ -8,8 +8,9 @@
  * - un LIEN relie la sortie d'un nœud à l'entrée d'un autre ;
  * - un SCÉNARIO = des nœuds + des liens. C'est de la donnée, pas du code.
  */
-import type { CommandResult, NodeView, PlayerRole, Role } from '@escape/shared'
+import type { CommandResult, NodeView, Role } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
+import type { z } from 'zod'
 
 // ---------------------------------------------------------------------------
 // Entrées et sorties du moteur
@@ -17,7 +18,7 @@ import type { CueName } from '@escape/shared/iot'
 
 /** Qui est à l'origine d'une entrée. */
 export type Actor =
-  | { kind: 'player'; role: PlayerRole; deviceId: string }
+  | { kind: 'player'; role: Role; deviceId: string }
   | { kind: 'gm' }
   | { kind: 'iot'; deviceId: string }
   | { kind: 'timer' }
@@ -78,6 +79,11 @@ export type Handlers<C, S> = Record<string, InputHandler<C, S>>
  */
 export interface NodeType<C, S> {
   readonly name: string
+  /**
+   * Forme de la config, vérifiée au chargement du scénario (scenario.yaml) :
+   * une config incomplète ou mal écrite rend le scénario invalide.
+   */
+  readonly config: z.ZodType<C>
   /** Sorties que le nœud peut émettre. Émettre une sortie non déclarée = erreur. */
   readonly outputs: readonly string[]
   /** État initial. */
@@ -89,6 +95,8 @@ export interface NodeType<C, S> {
    * Ne JAMAIS y mettre de solution : ces données partent vers les tablettes.
    */
   view?(state: S, config: C): unknown
+  /** Rôles cités dans la config (ex. destinataires) : vérifiés contre config.yaml au chargement. */
+  roles?(config: C): string[]
 }
 
 /** Le registre mélange des types aux configs différentes, d'où le `any`. */
@@ -103,22 +111,29 @@ export function defineNode<C, S>(type: NodeType<C, S>): NodeType<C, S> {
 // Scénario
 // ---------------------------------------------------------------------------
 
+/**
+ * Qui voit un nœud, et quand : la condition `visible` déjà normalisée
+ * (docs/architecture.md, section 5.6). Le moteur ne la lit pas : la session
+ * la fait évaluer par le module views.
+ */
+export type NodeVisible = { roles?: string[]; after: string[]; before: string[] }[]
+
 /** Un nœud tel que déclaré dans un scénario. */
 export type NodeDef = {
   type: string
   config: unknown
   /** Actif au démarrage ? (défaut : oui). Un nœud inactif est invisible et ignore ses entrées. */
   enabled?: boolean
-  /** Rôles joueurs autorisés à envoyer des commandes à ce nœud (défaut : aucun). */
-  allow?: PlayerRole[]
-  /** Rôles joueurs qui voient ce nœud (défaut : aucun). Le MJ voit tout. */
-  visibleTo?: PlayerRole[]
+  /** Rôles autorisés à envoyer des commandes à ce nœud (défaut : aucun). */
+  allow?: Role[]
+  /** Qui voit ce nœud, et quand (défaut : personne). Le MJ voit tout. */
+  visible?: NodeVisible
 }
 
 /** Déclare un nœud avec une config typée selon son type. */
 export function node<C, S>(
   type: NodeType<C, S>,
-  def: Omit<NodeDef, 'type' | 'config'> & { config: C },
+  def: Omit<NodeDef, 'type' | 'config'> & { config: NoInfer<C> },
 ): NodeDef {
   return { ...def, type: type.name }
 }
@@ -160,7 +175,23 @@ export interface Engine {
   init(): EngineState
   /** Fonction pure : ne modifie pas `state`, n'a aucun effet de bord. */
   run(state: EngineState, input: EngineInput): RunResult
-  view(state: EngineState, role: Role): NodeView[]
+  /**
+   * Ce que voient les joueurs : les nœuds actifs, qui ont une vue, et que
+   * `canSee` laisse passer (la session y évalue `visible`).
+   */
+  view(state: EngineState, canSee: (def: NodeDef) => boolean): NodeView[]
+  /** Ce que voit le MJ : tout, y compris l'état brut et les nœuds inactifs. */
+  gmView(state: EngineState): NodeView[]
   /** Les sorties déclarées par chaque nœud : sert à vérifier les `after` / `before` au démarrage. */
   outputs(): Record<string, readonly string[]>
+  /** Les rôles cités dans la config de chaque nœud (ex. destinataires de Notify). */
+  rolesInConfigs(): Record<string, string[]>
+}
+
+/** Scénario refusé par le moteur : chaque problème nomme le nœud ou le lien en cause. */
+export class EngineError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`déroulé invalide :\n  - ${problems.join('\n  - ')}`)
+    this.name = 'EngineError'
+  }
 }

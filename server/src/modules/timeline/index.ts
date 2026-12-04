@@ -4,7 +4,7 @@
  */
 export { createEngine, createRegistry, describeActor, formatTrace } from './engine.js'
 export type { Registry } from './engine.js'
-export { defineNode, node } from './types.js'
+export { defineNode, EngineError, node } from './types.js'
 export type {
   Actor,
   AnyNodeType,
@@ -18,6 +18,7 @@ export type {
   InputResult,
   Link,
   NodeDef,
+  NodeVisible,
   NodeRuntime,
   NodeType,
   RunResult,

@@ -1,9 +1,13 @@
+import { z } from 'zod'
 import { defineNode, type Ctx, type Handlers } from '../types.js'
 
-type Config = {
-  /** Noms des entrées à attendre. Chacun devient une entrée du nœud. */
-  of: string[]
-}
+const Config = z
+  .object({
+    /** Noms des entrées à attendre. Chacun devient une entrée du nœud. */
+    of: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/, 'nom d’entrée invalide')).min(1, 'au moins une entrée'),
+  })
+  .strict()
+type Config = z.infer<typeof Config>
 
 type State = {
   received: string[]
@@ -19,6 +23,7 @@ type State = {
  */
 export const AllOf = defineNode<Config, State>({
   name: 'AllOf',
+  config: Config,
   outputs: ['done'],
 
   init: () => ({ received: [], done: false }),

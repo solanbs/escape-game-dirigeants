@@ -44,7 +44,7 @@ La documentation est dans `docs/` (index : `docs/README.md`). À lire selon ce q
 ```
 docs/          documentation                                    tout le monde
 scenarios/     dossiers de scénario (YAML)                      scénario
-templates/     gabarits YAML vierges des pages                  scénario + front
+templates/     gabarits YAML : pages et déroulé (scenario.yaml) scénario + front
 shared/        contrats entre serveur, front et gateway         ⚠️ partagé
 server/        serveur et moteur (server/src/modules/)          back
 client/        front Vue 3 + Vite                               front
@@ -80,6 +80,7 @@ scripts/       outils communs (check-docker.sh)                 tout le monde
 
 **Scénario** (`scenarios/`, `templates/`, docs de contenu)
 - Écrire les pages en copiant un gabarit de `templates/pages/` ; respecter `docs/format_pages.md`.
+- Écrire le déroulé (`scenario.yaml`) en partant de `templates/scenario.yaml` ; un scénario invalide est refusé au chargement, avec la raison dans le back-office.
 - Les solutions (codes, mots de passe) ne vont **que** dans `scenario.yaml` (nœuds `PasswordLock`), jamais dans une page.
 - Changer l'`url` d'une page oblige à mettre `search.yaml` à jour.
 
@@ -118,7 +119,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
 3. **Contrôle local** : `npm run check` → typecheck, tests et build doivent être **verts**.
 4. **Contrôle Docker** : `npm run check:docker` → doit finir par « ✅ Docker OK ». Il vérifie :
    - que les images se construisent et que `game` et `gateway` démarrent et restent en marche ;
-   - que le serveur répond, charge le scénario et sert le front ;
+   - que le serveur répond, que tous les scénarios du dépôt sont valides, et qu'il sert le front ;
    - que le gateway IoT se connecte, et que son bus HTTP (clavier, porte) répond et exige son jeton ;
    - que le MJ ouvre et lance une partie depuis le back-office, et qu'avant, aucune tablette ne peut entrer ;
    - qu'une tablette se connecte avec le code de la partie et un mot de passe de rôle, et qu'un mauvais mot de passe est refusé ;

@@ -56,9 +56,13 @@ done
 curl -sf --max-time 5 "$URL/api/ping" >/dev/null || fail "le serveur ne répond pas sur $URL/api/ping"
 ok "le serveur répond (/api/ping)"
 
-# 2. Le scénario est chargé (sinon le serveur aurait refusé de démarrer)
+# 2. Les scénarios sont listés, et tous valides (config.yaml, scenario.yaml, pages/)
 contains "$(logs game)" "scénarios disponibles" || fail "le serveur n'a pas listé les scénarios"
-ok "scénarios listés"
+if contains "$(logs game)" "scénario invalide"; then
+  logs game | grep -A8 "scénario invalide" >&2
+  fail "un scénario du dépôt est invalide (détail ci-dessus)"
+fi
+ok "scénarios listés, tous valides"
 
 # 3. Le front est servi
 contains "$(curl -sf --max-time 5 "$URL/" || true)" '<div id="app">' || fail "le front n'est pas servi sur $URL/"

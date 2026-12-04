@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'vitest'
+import { z } from 'zod'
 import { createEngine, createRegistry } from '../src/modules/timeline/index.js'
-import { defineNode, node, type Scenario } from '../src/modules/timeline/index.js'
+import { defineNode, EngineError, node, type NodeDef, type Scenario } from '../src/modules/timeline/index.js'
 import { AllOf, IotCue, PasswordLock, App, registry } from '../src/modules/timeline/index.js'
 import { gm, master, ops } from './helpers.js'
 
@@ -13,12 +14,12 @@ const scenario: Scenario = {
     lock: node(PasswordLock, {
       config: { label: 'Code', answer: 'secret' },
       allow: ['master'],
-      visibleTo: ['master'],
+      visible: [{ roles: ['master'], after: [], before: [] }],
     }),
     tool: node(App, {
       enabled: false,
       config: { title: 'Outil', app: 'X' },
-      visibleTo: ['master', 'ops'],
+      visible: [{ roles: ['master', 'ops'], after: [], before: [] }],
     }),
     cue: node(IotCue, { config: { cue: 'success' } }),
   },
@@ -30,10 +31,33 @@ const scenario: Scenario = {
 
 const engine = createEngine(scenario, registry)
 
+/** Visible pour ce rôle, d'après les `roles` du nœud (la session utilise le module views). */
+const seenBy = (role: string) => (def: NodeDef) => def.visible?.some((rule) => rule.roles?.includes(role)) ?? false
+
 describe('validation du scénario', () => {
   it('refuse un type inconnu', () => {
     const bad: Scenario = { id: 'bad', title: '', nodes: { x: { type: 'Nope', config: {} } }, links: [] }
     assert.throws(() => createEngine(bad, registry), /type inconnu « Nope »/)
+  })
+
+  it('refuse une config qui ne correspond pas au type, en nommant le champ', () => {
+    const bad: Scenario = {
+      id: 'bad',
+      title: '',
+      nodes: {
+        lock: { type: 'PasswordLock', config: { label: 'Code' } },
+        cue: { type: 'IotCue', config: { cue: 'disco' } },
+        app: { type: 'App', config: { title: 'X', app: 'Y', couleur: 'rouge' } },
+      },
+      links: [],
+    }
+    assert.throws(() => createEngine(bad, registry), (err: unknown) => {
+      assert.ok(err instanceof EngineError)
+      assert.ok(err.problems.some((p) => p.startsWith('lock.config.answer :')))
+      assert.ok(err.problems.some((p) => p.startsWith('cue.config.cue :')))
+      assert.ok(err.problems.some((p) => p.startsWith('app.config :') && p.includes('couleur')))
+      return true
+    })
   })
 
   it('refuse un lien vers une sortie ou une entrée qui n’existe pas', () => {
@@ -96,6 +120,7 @@ describe('propagation des signaux', () => {
   it('détecte une boucle de liens', () => {
     const Echo = defineNode<null, null>({
       name: 'Echo',
+      config: z.any(),
       outputs: ['out'],
       init: () => null,
       inputs: { in: (ctx) => ctx.emit('out') },
@@ -158,14 +183,19 @@ describe('vues par rôle', () => {
       from: master,
     }).state
 
-    const ids = (role: 'master' | 'ops' | 'gm') => engine.view(solved, role).map((v) => v.id)
+    // `canSee` est le choix de la session (ici : le rôle cité dans visible).
+    const ids = (role: string) => engine.view(solved, seenBy(role)).map((v) => v.id)
     assert.deepEqual(ids('master'), ['lock', 'tool'])
     assert.deepEqual(ids('ops'), ['tool'])
-    assert.deepEqual(ids('gm'), ['lock', 'tool', 'cue'])
+    assert.deepEqual(engine.gmView(solved).map((v) => v.id), ['lock', 'tool', 'cue'])
+  })
+
+  it('un nœud inactif n’est jamais montré aux joueurs, même si canSee l’accepte', () => {
+    assert.deepEqual(engine.view(engine.init(), () => true).map((v) => v.id), ['lock'])
   })
 
   it('la solution n’est jamais envoyée aux joueurs', () => {
-    const views = JSON.stringify([engine.view(engine.init(), 'master'), engine.view(engine.init(), 'ops')])
+    const views = JSON.stringify([engine.view(engine.init(), seenBy('master')), engine.view(engine.init(), seenBy('ops'))])
     assert.ok(!views.includes('secret'))
   })
 })
@@ -176,7 +206,7 @@ describe('types de nœuds', () => {
       {
         id: 'p',
         title: '',
-        nodes: { l: node(PasswordLock, { config: { label: '', answer: ['Abc', 'xyz'] }, allow: ['master'] }) },
+        nodes: { l: node(PasswordLock, { config: { label: 'Code', answer: ['Abc', 'xyz'] }, allow: ['master'] }) },
         links: [],
       },
       registry,
@@ -190,6 +220,7 @@ describe('types de nœuds', () => {
   it('AllOf émet done une seule fois, quand tout est reçu', () => {
     const Counter = defineNode<null, { n: number }>({
       name: 'Counter',
+      config: z.any(),
       outputs: [],
       init: () => ({ n: 0 }),
       inputs: { inc: (ctx) => void ctx.state.n++ },

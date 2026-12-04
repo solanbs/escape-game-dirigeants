@@ -1,0 +1,101 @@
+# Déroulé du scénario de DÉMONSTRATION (format : docs/architecture.md, section 5.2).
+# Ce n'est pas le vrai scénario : il montre ce que sait faire le moteur.
+# Les mots de passe sont des valeurs bidon.
+#
+#   Alarme ──► Session de Maël ──┬──► outil Shell
+#                                ├──► Mot de passe root ──┐
+#                                └──► Chemin des plans ───┴─► (les deux) ──► outil Exfiltration
+#
+# Il montre : un enchaînement séquentiel, deux énigmes en parallèle (AllOf),
+# des applications qui se débloquent, un cue IoT, une notification, et des
+# nœuds visibles selon le rôle.
+
+title: Démonstration du moteur (scénario de test)
+
+nodes:
+  # --- Applications passives, disponibles dès le début pour tout le monde ------
+  browser:
+    type: App
+    config: { title: Navigateur, app: Browser }
+    visible: { roles: [master, ops] }
+
+  cracker:
+    type: App
+    config: { title: Cracker de hash, app: Cracker }
+    visible: { roles: [master, ops] }
+
+  # --- Le mail à David : il débloque un post sur son LinkedIn (pages/linkedin-david.yml)
+  mailDavid:
+    type: MailThread
+    config: { contact: david.ecnasiol@aerofourneau-consulting.fr }
+    allow: [master]
+    visible: { roles: [master] }
+
+  # --- Étape A : l'alarme --------------------------------------------------------
+  alarmPanel:
+    type: PasswordLock
+    config: { label: "Boîtier d'alarme SuperSecure", answer: SuperSecure1234 }
+    allow: [master]                   # seul le master peut saisir
+    visible: { roles: [master] }
+
+  alarmOffCue:                        # lumières d'ambiance + arrêt de la sirène ; seul le MJ le voit
+    type: IotCue
+    config: { cue: alarm-off }
+
+  alarmOffMessage:
+    type: Notify
+    config: { to: [master, ops], message: "Alarme désactivée. Vous pouvez fouiller les bureaux." }
+
+  # --- Étape B : la session de Maël (inactive tant que l'alarme sonne) -----------
+  maelSession:
+    type: PasswordLock
+    enabled: false
+    # Format des identifiants (docs/infos.md) : nom + initiale du prénom.
+    config: { label: Session Windows de Maël Morin, answer: "morinm:Carbona2024" }
+    allow: [master]
+    visible: { roles: [master] }
+
+  shell:
+    type: App
+    enabled: false
+    config: { title: Shell distant, app: Shell }
+    visible: { roles: [master] }
+
+  # --- Étape C : deux énigmes en parallèle ---------------------------------------
+  rootPassword:
+    type: PasswordLock
+    enabled: false
+    config: { label: Mot de passe root, answer: gtfobins }
+    allow: [master]
+    visible: { roles: [master] }
+
+  plansPath:
+    type: PasswordLock
+    enabled: false
+    config: { label: Chemin des plans aéro, answer: /srv/aero/plans.zip, caseSensitive: true }
+    allow: [master]
+    visible: { roles: [master] }
+
+  readyToExfil:
+    type: AllOf
+    config: { of: [root, plans] }
+
+  exfil:
+    type: App
+    enabled: false
+    config: { title: Exfiltration, app: Exfil }
+    visible: { roles: [master] }
+
+# C'est ici que se trouve TOUT le déroulé de la partie : [sortie, entrée].
+links:
+  - [alarmPanel.solved, alarmOffCue.play]
+  - [alarmPanel.solved, alarmOffMessage.send]
+  - [alarmPanel.solved, maelSession.enable]
+
+  - [maelSession.solved, shell.enable]
+  - [maelSession.solved, rootPassword.enable]
+  - [maelSession.solved, plansPath.enable]
+
+  - [rootPassword.solved, readyToExfil.root]
+  - [plansPath.solved, readyToExfil.plans]
+  - [readyToExfil.done, exfil.enable]

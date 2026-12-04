@@ -11,11 +11,11 @@
  * Toutes les actions du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
-import type { PageView, Role, ScenarioSummary, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
+import type { NodeView, PageView, Role, ScenarioSummary, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
 import { ScenarioError, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
 import type { Effect, EngineInput, InputResult } from '../timeline/index.js'
-import { page as pageFor } from '../views/index.js'
+import { isVisible, page as pageFor } from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
 import type { Outputs, Session, SessionRepo } from './ports.js'
 import { makeGameCode, makeSessionId } from './sessionId.js'
@@ -107,12 +107,19 @@ export class SessionManager {
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */
   viewFor(role: Role): ViewState {
     const s = this.session
-    const visible = this.isOpen && (role === 'gm' || s!.status === 'running' || s!.status === 'paused')
+    const started = this.isOpen && (s!.status === 'running' || s!.status === 'paused')
+    const fired = s?.state.fired ?? []
     return {
       role,
       session: this.info,
-      nodes: visible ? this.game!.engine.view(s!.state, role) : [],
+      // `visible` du nœud, évalué par le module views (même règle que les pages).
+      nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired)) : [],
     }
+  }
+
+  /** Ce que voit le MJ : tous les nœuds, actifs ou non, avec leur état brut. */
+  gmView(): NodeView[] {
+    return this.isOpen ? this.game!.engine.gmView(this.session!.state) : []
   }
 
   // -------------------------------------------------------------------------

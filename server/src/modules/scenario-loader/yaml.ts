@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { load } from 'js-yaml'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { ScenarioError } from './errors.js'
+
+// Les messages d'erreur sont lus par l'équipe scénario et le MJ : en français.
+z.config(z.locales.fr())
 
 /** Lit un fichier YAML ; erreur claire si le fichier manque ou est mal formé. */
 export function readYaml(file: string): unknown {

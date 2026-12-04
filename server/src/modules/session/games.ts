@@ -10,13 +10,14 @@ import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ScenarioSummary } from '@escape/shared'
 import {
+  checkDerouleReferences,
   checkPageReferences,
   loadScenario,
   ScenarioError,
   type PageDef,
   type ScenarioConfig,
 } from '../scenario-loader/index.js'
-import { createEngine, registry, type Engine, type Scenario } from '../timeline/index.js'
+import { createEngine, EngineError, registry, type Engine } from '../timeline/index.js'
 
 /** Un scénario chargé, prêt à jouer. */
 export type LoadedGame = {
@@ -38,29 +39,29 @@ export type GameLoader = {
 const SCENARIO_ID = /^[A-Za-z0-9_-]+$/
 
 /**
- * @param root     dossier qui contient les scénarios (scenarios/)
- * @param deroules le déroulé (nœuds + liens) de chaque scénario, en TypeScript
- *                 tant que scenario.yaml n'existe pas (étape 5 du plan)
+ * @param root dossier qui contient les scénarios (scenarios/) : un sous-dossier
+ *             par scénario, avec config.yaml, scenario.yaml et pages/
  */
-export function createGameLoader(root: string, deroules: Record<string, Scenario>): GameLoader {
+export function createGameLoader(root: string): GameLoader {
   function load(scenarioId: string): LoadedGame {
     const dir = join(root, scenarioId)
     if (!SCENARIO_ID.test(scenarioId) || !isDirectory(dir)) {
       throw new ScenarioError(scenarioId, ['scénario inconnu'])
     }
-    // Les fichiers du dossier d'abord : ce sont eux que l'équipe scénario corrige.
-    const { config, pages } = loadScenario(dir)
+    // 1. La forme des fichiers et les rôles cités (scenario-loader).
+    const { config, deroule, pages } = loadScenario(dir)
 
-    const deroule = deroules[scenarioId]
-    if (!deroule) {
-      throw new ScenarioError(scenarioId, ['pas de déroulé pour ce scénario (scenario.yaml arrive à l’étape 5 du plan)'])
-    }
+    // 2. Le moteur vérifie les types de nœuds, leurs configs et les liens.
     let engine: Engine
     try {
-      engine = createEngine(deroule, registry)
+      engine = createEngine({ id: scenarioId, ...deroule }, registry)
     } catch (err) {
-      throw new ScenarioError(`${scenarioId} (déroulé)`, [(err as Error).message])
+      if (err instanceof EngineError) throw new ScenarioError(join(dir, 'scenario.yaml'), err.problems)
+      throw err
     }
+
+    // 3. Les références aux sorties des nœuds (after / before) et les rôles des configs.
+    checkDerouleReferences(dir, deroule, engine.outputs(), engine.rolesInConfigs(), config)
     checkPageReferences(pages, engine.outputs())
     return { scenarioId, title: deroule.title, config, pages, engine }
   }

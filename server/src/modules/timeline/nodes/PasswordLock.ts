@@ -1,13 +1,17 @@
+import { z } from 'zod'
 import { defineNode } from '../types.js'
 
-type Config = {
-  /** Texte affiché au-dessus du champ de saisie. */
-  label: string
-  /** Réponse attendue. Un tableau = plusieurs variantes acceptées. */
-  answer: string | string[]
-  /** Par défaut, la casse et les espaces autour sont ignorés. */
-  caseSensitive?: boolean
-}
+const Config = z
+  .object({
+    /** Texte affiché au-dessus du champ de saisie. */
+    label: z.string().min(1),
+    /** Réponse attendue. Une liste = plusieurs variantes acceptées. */
+    answer: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+    /** Par défaut, la casse et les espaces autour sont ignorés. */
+    caseSensitive: z.boolean().optional(),
+  })
+  .strict()
+type Config = z.infer<typeof Config>
 
 type State = {
   solved: boolean
@@ -22,6 +26,7 @@ type State = {
  */
 export const PasswordLock = defineNode<Config, State>({
   name: 'PasswordLock',
+  config: Config,
   outputs: ['solved', 'failed'],
 
   init: () => ({ solved: false, attempts: 0 }),

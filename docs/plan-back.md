@@ -18,8 +18,9 @@
 | Pages servies selon le rôle, filtre `visible` complet (étape 2) | ✅ testé, essayé sur un vrai serveur |
 | Actions des joueurs (`cmd`) et pages qui changent en direct (étape 3) | ✅ testé, essayé sur un vrai serveur |
 | Back-office du MJ : compte, portail `/backoffice`, charger un scénario, code de partie, lancer / pause / fin (étape 4) | ✅ testé, essayé sur un vrai serveur |
-| Scénario Carbona (red team) jouable pour les essais : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à l'étape 5 |
-| Déroulé en YAML, vues par rôle, tableau de bord du MJ, journal | ❌ étapes 5 à 7 |
+| Déroulé en YAML (`scenario.yaml`), configs des nœuds vérifiées, `visible` sur les nœuds, rôles libres (étape 5) | ✅ testé, démo et red team chargés |
+| Scénario Carbona (red team) : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à écrire par l'équipe scénario |
+| Vues par rôle, tableau de bord du MJ, journal | ❌ étapes 6 et 7 |
 
 **Commandes utiles**
 
@@ -38,7 +39,7 @@ npm run tablette -w @escape/server -- master123 --cmd mailDavid.send            
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : les déroulés en TypeScript de `server/src/scenarios/` (`demo.ts`, `redTeam.ts`, déclarés dans `scenarios/index.ts` ; remplacés par scenario.yaml à l'étape 5), les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
+**Encore provisoire dans le code** : les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
 
 ---
 
@@ -209,23 +210,29 @@ activite:
 
 ---
 
-### Étape 5 : le déroulé en YAML
+### Étape 5 : le déroulé en YAML ✅ faite
 
-**But** : le `scenario.yaml` de chaque dossier remplace les déroulés de `server/src/scenarios/` (`demo.ts`, `redTeam.ts` et leur liste `index.ts`). Le moteur prend tout son scénario dans le dossier, et le code ne contient plus aucun nom de rôle.
+**But** : le moteur prend tout son scénario dans le dossier : le déroulé (nœuds + liens) est dans `scenario.yaml`, et le code ne contient plus aucun nom de rôle.
 
-| Où | Ce qu'on ajoute |
+```
+ scenarios/<nom>/            scenario-loader                       timeline                    session (games.ts)
+ config.yaml   ───────────►  rôles                          
+ scenario.yaml ───────────►  forme, rôles cités (allow,  ───►  types de nœuds, config   ───►  partie prête,
+                             visible), visible normalisé       de chaque nœud (zod),          ou scénario invalide
+ pages/*.yml   ───────────►  pages                             liens                          avec la raison
+                             ◄─── after / before des nœuds et des pages, rôles des configs ───┘
+```
+
+| Où | Ce qui a été fait |
 |---|---|
-| `scenarios/demo/scenario.yaml` | La traduction de `demo.ts` (exemple : architecture.md, section 5.2). |
-| `timeline/nodes` | Pour chaque type de nœud, le schéma `zod` de sa config. |
-| `timeline` | `visible` sur les nœuds à la place de `visibleTo` (même règle que les pages). |
-| `shared/src/protocol.ts` | Les rôles deviennent des `string` (au lieu de `'master' \| 'ops' \| 'gm'`) ; le MJ sort de ce type. |
-| `scenario-loader` | Lire `scenario.yaml`, vérifier chaque config de nœud et chaque rôle cité, passer le résultat au moteur. |
-| `index.ts`, `scripts/demo.ts`, tests | Charger le dossier au lieu d'importer `demo.ts`. |
+| `scenarios/*/scenario.yaml` | Le déroulé de la démo (traduction de l'ancien `demo.ts`) et celui du red team (le navigateur seul, énigmes à écrire). Gabarit commenté : `templates/scenario.yaml` (tous les types de nœuds). |
+| `scenario-loader` | `loadDeroule` : forme de `scenario.yaml`, noms de nœuds, liens `noeud.port`, rôles de `allow` et `visible` (définis dans `config.yaml`), `visible` normalisé et `roles` obligatoire. `checkDerouleReferences` : `after` / `before` des nœuds et rôles cités dans les configs. Messages de zod en français. |
+| `timeline` | Chaque type de nœud déclare le schéma `zod` de sa config, vérifié par `createEngine` (erreur `EngineError` qui nomme le champ). `visible` remplace `visibleTo` ; le moteur ne l'évalue pas : `view(state, canSee)` reçoit le filtre de la session. Vue du MJ à part : `gmView`. |
+| `session` | `createGameLoader(dossier)` lit tout dans le dossier ; `viewFor(role)` évalue `visible` avec le module `views` (même règle que les pages). |
+| `shared` | `Role` devient `string` ; `PlayerRole` disparaît ; le MJ n'est plus un rôle. |
+| supprimé | `server/src/scenarios/` (les déroulés en TypeScript). |
 
-**Terminé quand**
-- `server/src/scenarios/` est supprimé ; les étapes 1 à 4 et `npm run demo` marchent avec le YAML ;
-- ajouter un rôle `hacker` dans `config.yaml` et l'utiliser dans une page marche sans toucher au code ;
-- une faute dans `scenario.yaml` (type inconnu, config incomplète, lien cassé, rôle inconnu) rend le scénario invalide, avec un message clair dans le back-office.
+Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario invalide avec sa raison ; un nœud qui apparaît en cours de partie ; un rôle `hacker` ajouté sans toucher au code).
 
 ---
 
@@ -235,8 +242,8 @@ activite:
 
 | Où | Ce qu'on ajoute |
 |---|---|
-| `views` | `view(nœuds, rôle, fired)` : déplacée depuis le moteur (`engine.view`), avec le filtre `visible` et l'`ecran` du rôle. `explain(page, fired)` : pour chaque partie d'une page, qui la voit maintenant et sous quelle condition (générique, sans notion de MJ). |
-| `timeline`, `session` | Supprimer les cas `if (role === 'gm')` (`engine.view`, `viewFor`) : la vue du MJ est faite par `backoffice`. |
+| `views` | La vue d'un rôle : les nœuds filtrés par `visible` (déjà évalué par la session à l'étape 5) et l'`ecran` du rôle. `explain(page, fired)` : pour chaque partie d'une page, qui la voit maintenant et sous quelle condition (générique, sans notion de MJ). |
+| `session`, `backoffice` | La vue du MJ (`gmView`, déjà séparée à l'étape 5) part vers le back-office. |
 | `connections` | Envoyer `view` à la connexion, puis à chaque salle sur `pushViews()`. |
 | `backoffice` | Tableau de bord (état des nœuds, `fired`, pages avec code couleur via `explain`) ; `bo:seeAs` (exactement ce que voit un rôle) ; `bo:force` (déclencher n'importe quelle entrée, tracé dans le journal). |
 | front | Le bureau construit à partir de la vue ; le tableau de bord dans le back-office. |

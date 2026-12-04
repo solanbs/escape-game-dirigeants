@@ -34,7 +34,7 @@
 | **Lien** | Relie la sortie d'un nœud à l'entrée d'un autre : `alarmPanel.solved → maelSession.enable`. |
 | **Sorties déclenchées** (`fired`) | La liste de tout ce qui s'est passé depuis le début : `['alarmPanel.solved', 'mailDavid.sent']`. |
 | **Page** | Ce qu'on voit dans le navigateur du jeu : un **template** (`.vue`, la mise en page) + un **contenu** (YAML). |
-| **Gabarit** | Un YAML vierge de `templates/pages/`, à copier pour écrire une page. |
+| **Gabarit** | Un YAML vierge de `templates/`, à copier pour écrire une page (`templates/pages/`) ou un déroulé (`templates/scenario.yaml`). |
 | **Vue** (`ViewState`) | Ce qu'une tablette voit de la partie : son écran, ses applications, ses champs de saisie. |
 | **Journal** | La liste unique de tout ce qui se passe, filtrée pour chacun. |
 | **Indice** | Une entrée de journal envoyée par le MJ, préparée (`indices/`) ou écrite à la main. |
@@ -106,6 +106,7 @@ scenarios/<nom>/
   assets/                   images des pages
 
 templates/pages/*.yml       gabarits vierges, un par template
+templates/scenario.yaml     gabarit commenté du déroulé (tous les types de nœuds)
 
 shared/src/
   protocol.ts               messages Socket.IO, ViewState, PageView, sessions
@@ -214,8 +215,9 @@ Le scénario **utilise** les noms de rôles ; la config les **définit**. Le ser
 
 ### 5.2 `scenario.yaml` : le déroulé
 
+Le nom du dossier est l'identifiant du scénario ; `title` est le nom montré au MJ. Gabarit commenté avec tous les types de nœuds : `templates/scenario.yaml`. Exemple complet : `scenarios/demo/scenario.yaml`.
+
 ```yaml
-id: carbona-racing-team
 title: Intrusion chez Carbona Racing Team
 
 nodes:
@@ -229,8 +231,6 @@ nodes:
     config: { label: "Boîtier d'alarme SuperSecure", answer: "…" }
     allow: [master]                 # qui peut agir
     visible: { roles: [master] }    # qui voit
-    journal:                        # ce qui s'écrit dans le journal quand une sortie est déclenchée
-      solved: { texte: "Alarme désactivée à {heure}.", pour: { roles: [master, ops] }, notifier: true }
 
   maelSession:
     type: PasswordLock
@@ -243,10 +243,14 @@ nodes:
     type: IotCue
     config: { cue: alarm-off }
 
-links:
+links:                              # [nœud.sortie, nœud.entrée]
   - [alarmPanel.solved, alarmOffCue.play]
   - [alarmPanel.solved, maelSession.enable]
 ```
+
+- Un nœud : `type`, `config` (vérifiée selon le type), `enabled`, `allow`, `visible`. Toute autre clé est refusée.
+- **À venir (étape 7)** : une clé `journal:` par nœud, l'entrée écrite dans le journal quand une sortie est déclenchée :
+  `journal: { solved: { texte: "Alarme désactivée à {heure}.", pour: { roles: [master, ops] }, notifier: true } }`.
 
 ### 5.3 `pages/*.yml` et `search.yaml`
 
@@ -356,7 +360,9 @@ interface NodeType<Config, State> {
   outputs: string[]
   init(config: Config): State
   inputs: Handlers | ((config: Config) => Handlers)   // fonction si les noms dépendent de la config (AllOf)
+  config: ZodType<Config>                             // forme de la config, vérifiée au chargement
   view?(state: State, config: Config): unknown        // ce que voient les joueurs ; absent = invisible
+  roles?(config: Config): string[]                    // rôles cités dans la config, vérifiés contre config.yaml
 }
 
 // Dans une entrée :
@@ -402,7 +408,7 @@ Garde-fous : une limite de signaux par action (contre les boucles), une file FIF
 
 ### Types de nœuds
 
-Existants : `PasswordLock`, `App`, `AllOf`, `IotCue`, `Notify` (remplacé par `journal:`, étape 7 du plan). Prévus, au fur et à mesure des besoins : `MailThread`, `AnyOf`, `Counter`, `Timer`, `Delay`, et les nœuds alimentés par le clavier et la porte (section 11.4).
+Existants (config et entrées / sorties de chacun : `templates/scenario.yaml`) : `PasswordLock`, `App`, `MailThread`, `AllOf`, `IotCue`, `Notify` (remplacé par `journal:`, étape 7 du plan). Prévus, au fur et à mesure des besoins : `AnyOf`, `Counter`, `Timer`, `Delay`, et les nœuds alimentés par le clavier et la porte (section 11.4).
 
 **Le temps** : le moteur n'appelle jamais `setTimeout`. Un nœud `Timer` produit un effet `schedule` ; la session programme le délai et réinjecte une action quand il expire.
 

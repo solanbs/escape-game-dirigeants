@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, it } from 'vitest'
-import { checkPageReferences, loadConfig, loadPages, ScenarioError } from '../src/modules/scenario-loader/index.js'
+import { checkPageReferences, loadConfig, loadDeroule, loadPages, ScenarioError } from '../src/modules/scenario-loader/index.js'
 import { createEngine, registry } from '../src/modules/timeline/index.js'
-import { demoScenario } from '../src/scenarios/demo.js'
 
 const dirs: string[] = []
 
@@ -207,7 +206,8 @@ describe('checkPageReferences', () => {
 
   it('les pages du scénario de démonstration citent des sorties qui existent', () => {
     const dir = join(import.meta.dirname, '../../scenarios/demo')
-    const engine = createEngine(demoScenario, registry)
-    assert.doesNotThrow(() => checkPageReferences(loadPages(dir, loadConfig(dir)), engine.outputs()))
+    const config = loadConfig(dir)
+    const engine = createEngine({ id: 'demo', ...loadDeroule(dir, config) }, registry)
+    assert.doesNotThrow(() => checkPageReferences(loadPages(dir, config), engine.outputs()))
   })
 })

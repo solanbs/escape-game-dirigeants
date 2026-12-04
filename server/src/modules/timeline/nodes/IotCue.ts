@@ -1,10 +1,17 @@
+import { z } from 'zod'
 import type { CueName } from '@escape/shared/iot'
 import { defineNode } from '../types.js'
 
-type Config = {
-  /** Cue IoT à jouer (défini dans server/src/iot/cues.ts : lumières + son). */
-  cue: CueName
-}
+/** Les cues connus du module IoT (CueName, server/src/modules/iot/cues.ts) : lumières + son. */
+const CUES = ['alarm', 'alarm-off', 'success', 'failure', 'ambiance'] as const satisfies readonly CueName[]
+
+const Config = z
+  .object({
+    /** Cue IoT à jouer. */
+    cue: z.enum(CUES),
+  })
+  .strict()
+type Config = z.infer<typeof Config>
 
 type State = {
   /** Nombre de fois où le cue a été joué pendant la partie. */
@@ -20,6 +27,7 @@ type State = {
  */
 export const IotCue = defineNode<Config, State>({
   name: 'IotCue',
+  config: Config,
   outputs: [],
 
   init: () => ({ played: 0 }),

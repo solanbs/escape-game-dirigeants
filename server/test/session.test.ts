@@ -13,7 +13,7 @@ function setup() {
   const game = new SessionManager({ games: demoGames(), repo, outputs, log: silentLog, now: fixedNow, newCode: () => 'K7QX' })
   const play = (from: typeof master, nodeId: string, input: string, payload?: unknown) =>
     game.dispatch({ node: nodeId, input, payload, from })
-  const visible = (role: 'master' | 'ops' | 'gm') => game.viewFor(role).nodes.map((e) => e.id)
+  const visible = (role: string) => game.viewFor(role).nodes.map((e) => e.id)
   return { repo, calls, game, play, visible }
 }
 
@@ -182,6 +182,9 @@ describe('scénario de démo, de bout en bout', () => {
 
     // Les opé n'ont jamais vu les outils offensifs.
     assert.deepEqual(visible('ops'), ['browser', 'cracker'])
+
+    // Le MJ voit tout, y compris les nœuds sans vue joueur (cue IoT, AllOf…).
+    assert.ok(game.gmView().some((n) => n.id === 'alarmOffCue'))
 
     // Tout est journalisé sous l'id de session.
     assert.ok((repo.journal.get('2026-11-09_14h30_les-requins')?.length ?? 0) > 10)

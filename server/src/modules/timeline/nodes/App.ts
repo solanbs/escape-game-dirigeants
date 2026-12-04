@@ -1,11 +1,15 @@
+import { z } from 'zod'
 import { defineNode } from '../types.js'
 
-type Config = {
-  /** Nom affiché sous l'icône. */
-  title: string
-  /** Application à ouvrir côté front (Browser, Shell…). */
-  app: string
-}
+const Config = z
+  .object({
+    /** Nom affiché sous l'icône. */
+    title: z.string().min(1),
+    /** Application à ouvrir côté front (Browser, Shell…). */
+    app: z.string().min(1),
+  })
+  .strict()
+type Config = z.infer<typeof Config>
 
 /**
  * Application sur le bureau d'une tablette.
@@ -16,6 +20,7 @@ type Config = {
  */
 export const App = defineNode<Config, Record<string, never>>({
   name: 'App',
+  config: Config,
   outputs: [],
   init: () => ({}),
   inputs: {},

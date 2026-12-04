@@ -1,0 +1,76 @@
+# Gabarit de scenario.yaml : le déroulé d'un scénario (nœuds + liens).
+# Format complet : docs/architecture.md, sections 5.2 (fichier) et 5.6 (visible).
+# Exemple complet qui marche : scenarios/demo/scenario.yaml.
+#
+# Copier ce fichier dans scenarios/<scénario>/scenario.yaml, puis garder les
+# nœuds utiles. Le scénario est vérifié quand le MJ le charge : une faute
+# (type inconnu, config incomplète, lien cassé, rôle inconnu) le rend invalide,
+# et le back-office affiche la raison.
+#
+# Les rôles cités (allow, visible, to) doivent exister dans config.yaml.
+# Les solutions (codes, mots de passe) ne vont QUE dans ce fichier.
+
+title: Titre affiché au MJ dans le back-office
+
+nodes:
+  # Chaque nœud a un nom (ici « exempleCode ») : lettres, chiffres, - et _, sans point.
+  # Propriétés communes à tous les nœuds :
+  #   type     obligatoire : un des types ci-dessous
+  #   config   selon le type (voir ci-dessous)
+  #   enabled  false = inactif au départ (invisible, ignore ses entrées) ; défaut : true
+  #   allow    rôles qui peuvent AGIR sur ce nœud (ex. saisir un code) ; défaut : personne
+  #   visible  qui VOIT le nœud, et quand ; défaut : personne (le MJ voit tout)
+  # Entrées communes à tous les nœuds : enable, disable (jamais par un joueur).
+
+  # --- PasswordLock : un champ protégé (code d'alarme, mot de passe, identifiants)
+  #     entrée  : submit (la valeur saisie)
+  #     sorties : solved (une seule fois), failed (à chaque erreur)
+  exempleCode:
+    type: PasswordLock
+    config:
+      label: Texte au-dessus du champ
+      answer: la-reponse              # ou une liste de variantes : [reponse1, reponse2]
+      caseSensitive: false            # facultatif ; défaut : casse et espaces ignorés
+    allow: [master]
+    visible: { roles: [master] }
+
+  # --- App : une application sur le bureau des tablettes
+  #     aucune entrée propre : elle apparaît avec enable
+  exempleApp:
+    type: App
+    enabled: false                    # apparaît quand un lien l'active
+    config: { title: Nom sous l'icône, app: Shell }
+    visible: { roles: [master] }
+
+  # --- MailThread : un fil de mails avec un contact
+  #     entrée : send ; sortie : sent (à chaque envoi)
+  exempleMail:
+    type: MailThread
+    config: { contact: prenom.nom@exemple.fr }
+    allow: [master]
+    visible: { roles: [master] }
+
+  # --- AllOf : porte « ET », pour des énigmes en parallèle
+  #     entrées : une par nom de `of` ; sortie : done (quand toutes sont reçues)
+  exempleEt:
+    type: AllOf
+    config: { of: [premiere, seconde] }
+
+  # --- IotCue : une ambiance lumière + son (le gateway IoT la joue)
+  #     entrée : play
+  #     cues : alarm, alarm-off, success, failure, ambiance
+  exempleCue:
+    type: IotCue
+    config: { cue: success }
+
+  # --- Notify : un message affiché sur les tablettes (remplacé par `journal:` à l'étape 7)
+  #     entrée : send
+  exempleMessage:
+    type: Notify
+    config: { to: [master, ops], message: Texte du message }
+
+# Les liens : [nœud.sortie, nœud.entrée]. C'est ici que se trouve TOUT le déroulé.
+links:
+  - [exempleCode.solved, exempleApp.enable]
+  - [exempleCode.solved, exempleCue.play]
+  - [exempleCode.solved, exempleMessage.send]

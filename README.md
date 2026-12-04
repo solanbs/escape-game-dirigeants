@@ -54,7 +54,7 @@ docker compose up --build
 ```
 docs/          documentation (voir docs/README.md)
 scenarios/     les scénarios : déroulé, pages, recherches, config (YAML)
-templates/     gabarits YAML vierges pour écrire les pages
+templates/     gabarits YAML vierges pour écrire les pages et le déroulé
 shared/        contrats communs au serveur, au front et au gateway
 server/        serveur et moteur de jeu (server/src/modules/)
 client/        front Vue 3 + Vite

@@ -1,9 +1,13 @@
+import { z } from 'zod'
 import { defineNode } from '../types.js'
 
-type Config = {
-  /** Adresse du destinataire, affichée dans le client mail du jeu. */
-  contact: string
-}
+const Config = z
+  .object({
+    /** Adresse du destinataire, affichée dans le client mail du jeu. */
+    contact: z.string().min(1),
+  })
+  .strict()
+type Config = z.infer<typeof Config>
 
 type State = {
   /** Nombre de mails envoyés à ce contact. */
@@ -18,6 +22,7 @@ type State = {
  */
 export const MailThread = defineNode<Config, State>({
   name: 'MailThread',
+  config: Config,
   outputs: ['sent'],
 
   init: () => ({ sent: 0 }),

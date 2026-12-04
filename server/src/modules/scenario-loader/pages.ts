@@ -10,6 +10,7 @@ import type { ScenarioConfig } from './config.js'
 import { ScenarioError } from './errors.js'
 import { normalizeVisible, VisibleSchema, type VisibleCondition } from './visible.js'
 import { describeIssues, readYaml } from './yaml.js'
+import { checkOutput } from './deroule.js'
 
 export type PageDef = {
   /** Identifiant unique de la page (barre d'adresse). */
@@ -143,14 +144,8 @@ export function checkPageReferences(pages: readonly PageDef[], outputs: Record<s
     collectConditions(page.data, conditions)
 
     for (const ref of conditions.flatMap((c) => c.flatMap((rule) => [...rule.after, ...rule.before]))) {
-      const dot = ref.indexOf('.')
-      const node = dot > 0 ? ref.slice(0, dot) : ref
-      const output = dot > 0 ? ref.slice(dot + 1) : ''
-      const declared = outputs[node]
-      if (!declared) problems.push(`${page.file} : « ${ref} » : nœud inconnu « ${node} »`)
-      else if (!declared.includes(output)) {
-        problems.push(`${page.file} : « ${ref} » : le nœud ${node} n'a pas de sortie « ${output} » (sorties : ${declared.join(', ') || 'aucune'})`)
-      }
+      const problem = checkOutput(ref, outputs)
+      if (problem) problems.push(`${page.file} : ${problem}`)
     }
   }
 

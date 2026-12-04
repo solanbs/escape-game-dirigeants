@@ -6,11 +6,9 @@
  */
 import { pino } from 'pino'
 import pretty from 'pino-pretty'
-import type { Role } from '@escape/shared'
 import { join } from 'node:path'
 import type { Actor } from '../src/modules/timeline/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
-import { demoScenario } from '../src/scenarios/demo.js'
 import type { Outputs } from '../src/modules/session/index.js'
 import { createGameLoader, SessionManager } from '../src/modules/session/index.js'
 
@@ -29,7 +27,7 @@ const outputs: Outputs = {
   cue: (name) => console.log(`   🔌 IoT : cue « ${name} » (lumières + son)`),
 }
 
-const games = createGameLoader(join(import.meta.dirname, '../../scenarios'), { demo: demoScenario })
+const games = createGameLoader(join(import.meta.dirname, '../../scenarios'))
 const repo = new MemorySessionRepo()
 const game = new SessionManager({ games, repo, outputs, log })
 
@@ -46,8 +44,9 @@ function play(from: Actor, nodeId: string, input: string, payload?: unknown) {
   console.log(`   ${r.ok ? '✅' : '❌'} ${r.message ?? 'ok'}`)
 }
 
-function show(role: Role) {
-  const ids = game.viewFor(role).nodes.map((e) => (e.enabled ? e.id : `(${e.id})`))
+function show(role: string) {
+  const nodes = role === 'mj' ? game.gmView() : game.viewFor(role).nodes
+  const ids = nodes.map((e) => (e.enabled ? e.id : `(${e.id})`))
   console.log(`   👁  ${role.padEnd(6)} voit : ${ids.join(', ') || '(rien)'}`)
 }
 
@@ -65,9 +64,9 @@ game.start()
 show('master')
 show('ops')
 
-// L'opé n'a pas ce champ à l'écran (visibleTo: ['master']). On simule un
+// L'opé n'a pas ce champ à l'écran (visible: { roles: [master] }). On simule un
 // joueur qui forge la commande à la main depuis les outils de développement :
-// le serveur doit refuser quand même (allow: ['master']).
+// le serveur doit refuser quand même (allow: [master]).
 step("Triche : une opé forge à la main une commande vers le boîtier d'alarme")
 console.log("   (l'opé n'a pas ce champ à l'écran ; on simule un emit depuis les devtools)")
 play(ops, 'alarmPanel', 'submit', 'SuperSecure1234')
@@ -93,7 +92,7 @@ show('master')
 show('ops')
 
 step('Le MJ voit tout (entre parenthèses : nœuds inactifs)')
-show('gm')
+show('mj')
 
 step('Le MJ met en pause : les joueurs sont bloqués, pas le MJ')
 game.pause()

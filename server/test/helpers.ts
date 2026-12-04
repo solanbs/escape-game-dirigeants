@@ -2,11 +2,9 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
-import type { Role } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
 import type { Actor } from '../src/modules/timeline/index.js'
 import { createGameLoader, type Outputs } from '../src/modules/session/index.js'
-import { deroules } from '../src/scenarios/index.js'
 
 export const silentLog = pino({ level: 'silent' })
 
@@ -17,8 +15,8 @@ export const gm: Actor = { kind: 'gm' }
 /** Le dossier scenarios/ du dépôt. */
 export const scenariosDir = join(import.meta.dirname, '../../scenarios')
 
-/** Les scénarios du dépôt, avec leurs déroulés (comme index.ts). */
-export const demoGames = () => createGameLoader(scenariosDir, deroules)
+/** Les scénarios du dépôt (comme index.ts). */
+export const demoGames = () => createGameLoader(scenariosDir)
 
 /**
  * Un dossier de scénarios jetable : une copie de la démo, plus « casse », un
@@ -29,7 +27,7 @@ export function gamesWithBrokenScenario() {
   cpSync(join(scenariosDir, 'demo'), join(root, 'demo'), { recursive: true })
   mkdirSync(join(root, 'casse', 'pages'), { recursive: true })
   return {
-    games: createGameLoader(root, deroules),
+    games: createGameLoader(root),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   }
 }
@@ -40,7 +38,7 @@ export function fakeOutputs() {
     sessionChanged: 0,
     pushViews: 0,
     pagesChanged: 0,
-    notify: [] as { to: Role[]; message: string }[],
+    notify: [] as { to: string[]; message: string }[],
     cue: [] as CueName[],
   }
   const outputs: Outputs = {
