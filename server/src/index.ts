@@ -67,13 +67,15 @@ let backoffice: Backoffice | undefined
 const session = new SessionManager({
   games,
   repo: new MemorySessionRepo(),
-  // Sorties branchées au fil des étapes (vues : 6, journal : 7, IoT : 10).
+  // Sorties branchées au fil des étapes (journal : 7, IoT : 10).
+  // pushViews est appelé après CHAQUE changement d'état, quelle qu'en soit la
+  // cause (joueur, MJ, IoT, temps) : vues des tablettes et tableau de bord du MJ.
   outputs: {
-    sessionChanged: () => {
-      connections?.sessionChanged()
+    sessionChanged: () => connections?.sessionChanged(),
+    pushViews: () => {
+      connections?.pushViews()
       backoffice?.refresh()
     },
-    pushViews() {},
     pagesChanged: () => connections?.pagesChanged(),
     notify() {},
     cue() {},

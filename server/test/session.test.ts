@@ -213,3 +213,61 @@ describe('pages et sorties déclenchées', () => {
     assert.equal(game.page('ops', 'linkedin.com/in/david-ecnasiol'), null)
   })
 })
+
+describe('vue, tableau de bord et commandes du MJ', () => {
+  let t: ReturnType<typeof setup>
+  beforeEach(() => {
+    t = setup()
+    t.game.create('Les Requins', 'demo')
+    t.game.start()
+  })
+
+  it('la vue d’un rôle contient son écran (config.yaml)', () => {
+    assert.equal(t.game.viewFor('ops').ecran, 'bureau')
+  })
+
+  it('forcer une sortie fait avancer la partie, et c’est tracé comme venant du MJ', () => {
+    assert.equal(t.game.force({ node: 'alarmPanel', output: 'solved' }).ok, true)
+    assert.ok(t.visible('master').includes('maelSession'))
+    assert.deepEqual(t.calls.cue, ['alarm-off'])
+    const journal = t.repo.journal.get(t.game.info!.id) ?? []
+    assert.ok(journal.some((e) => e.entry.kind === 'forced' && e.entry.from === 'mj'))
+  })
+
+  it('forcer une entrée, sans contrôle de droits (le MJ peut tout)', () => {
+    assert.equal(t.game.force({ node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' }).ok, true)
+    assert.ok(t.visible('master').includes('maelSession'))
+  })
+
+  it('forcer une sortie inconnue est refusé', () => {
+    assert.equal(t.game.force({ node: 'alarmPanel', output: 'ouvert' }).ok, false)
+  })
+
+  it('voir comme un rôle : exactement sa vue, et seulement ses pages', () => {
+    const ops = t.game.seeAs('ops')
+    assert.deepEqual(ops.vue, t.game.viewFor('ops'))
+    const urls = ops.pages.map((p) => p.url)
+    assert.ok(urls.includes('linkedin.com/in/david-ecnasiol'))
+    for (const url of urls) assert.deepEqual(t.game.page('ops', url), ops.pages.find((p) => p.url === url))
+    assert.throws(() => t.game.seeAs('hacker'), /Rôle inconnu « hacker »/)
+  })
+
+  it('le tableau de bord : nœuds avec config et entrées, fired, pages expliquées', () => {
+    const avant = t.game.dashboard()!
+    const alarme = avant.noeuds.find((n) => n.id === 'alarmPanel')!
+    assert.deepEqual(alarme.allow, ['master'])
+    assert.ok(JSON.stringify(alarme.config).includes('SuperSecure1234'), 'le MJ voit la réponse')
+    assert.deepEqual(alarme.sorties, ['solved', 'failed'])
+    assert.ok(alarme.entrees.includes('submit'))
+    assert.ok(avant.noeuds.some((n) => n.id === 'readyToExfil'), 'le MJ voit aussi les nœuds sans vue')
+
+    const post = (d: typeof avant) =>
+      d.pages.find((p) => p.url === 'linkedin.com/in/david-ecnasiol')!.parties.find((p) => p.regles.some((r) => r.after.includes('mailDavid.sent')))!
+    assert.equal(post(avant).regles[0]?.etat, 'a-venir')
+
+    t.play(master, 'mailDavid', 'send')
+    const apres = t.game.dashboard()!
+    assert.ok(apres.fired.includes('mailDavid.sent'))
+    assert.equal(post(apres).regles[0]?.etat, 'visible')
+  })
+})

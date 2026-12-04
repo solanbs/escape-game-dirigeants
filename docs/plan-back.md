@@ -20,7 +20,8 @@
 | Back-office du MJ : compte, portail `/backoffice`, charger un scénario, code de partie, lancer / pause / fin (étape 4) | ✅ testé, essayé sur un vrai serveur |
 | Déroulé en YAML (`scenario.yaml`), configs des nœuds vérifiées, `visible` sur les nœuds, rôles libres (étape 5) | ✅ testé, démo et red team chargés |
 | Scénario Carbona (red team) : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à écrire par l'équipe scénario |
-| Vues par rôle, tableau de bord du MJ, journal | ❌ étapes 6 et 7 |
+| Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
+| Journal et indices | ❌ étape 7 |
 
 **Commandes utiles**
 
@@ -32,6 +33,8 @@ npm run dev:demo                           # idem, avec une partie de démo déj
 npm run mj -w @escape/server -- etat                  # faux MJ : état du back-office
 npm run mj -w @escape/server -- charger demo "Les Requins"   # ouvrir une partie (affiche le code)
 npm run mj -w @escape/server -- lancer                # lancer (aussi : pause, reprendre, terminer)
+npm run mj -w @escape/server -- forcer alarmPanel.solved   # forcer une étape (ou noeud.entree=valeur)
+npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : tous les nœuds
 npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette (code DEMO par défaut)
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
 npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
@@ -236,23 +239,30 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 6 : les vues par rôle et le tableau de bord du MJ
+### Étape 6 : les vues par rôle et le tableau de bord du MJ ✅ faite (serveur et back-office)
 
-**But** : chaque tablette reçoit sa vue (son écran, les nœuds qu'elle a le droit de voir), à la connexion puis après chaque action. Le MJ, dans le back-office, voit tout le scénario et peut se mettre à la place d'un rôle.
+**But** : chaque tablette reçoit sa vue (son écran, les nœuds qu'elle a le droit de voir), à la connexion puis dès qu'elle change, quelle qu'en soit la cause. Le MJ, dans le back-office, voit tout le scénario et peut se mettre à la place d'un rôle.
 
-| Où | Ce qu'on ajoute |
+```
+ un changement d'état (joueur, MJ, IoT, temps) ──► session.dispatch / force ──► pushViews()
+                                                                                     │
+       connections : pour chaque tablette connectée, viewFor(son rôle) ◄─────────────┤
+                     différente de la dernière envoyée ? ──► view                    │
+       backoffice  : bo:etat avec le tableau de bord  ◄──────────────────────────────┘
+```
+
+| Où | Ce qui a été fait |
 |---|---|
-| `views` | La vue d'un rôle : les nœuds filtrés par `visible` (déjà évalué par la session à l'étape 5) et l'`ecran` du rôle. `explain(page, fired)` : pour chaque partie d'une page, qui la voit maintenant et sous quelle condition (générique, sans notion de MJ). |
-| `session`, `backoffice` | La vue du MJ (`gmView`, déjà séparée à l'étape 5) part vers le back-office. |
-| `connections` | Envoyer `view` à la connexion, puis à chaque salle sur `pushViews()`. |
-| `backoffice` | Tableau de bord (état des nœuds, `fired`, pages avec code couleur via `explain`) ; `bo:seeAs` (exactement ce que voit un rôle) ; `bo:force` (déclencher n'importe quelle entrée, tracé dans le journal). |
-| front | Le bureau construit à partir de la vue ; le tableau de bord dans le back-office. |
+| `shared` | `ViewState.ecran` ; types du tableau de bord (`TableauDeBord`, `NoeudMJ`, `PageExpliquee`, `RegleExpliquee`), `Forcer`, `VoirComme`. |
+| `timeline` | `fire(state, node, output)` : forcer une sortie (pur, suit les liens, trace `forced`) ; `ports()` : entrées et sorties de chaque nœud. |
+| `views` | `explainCondition` et `explainPages` : chaque règle `visible` avec son état (visible, à venir, disparue) ; `visiblePages(role)`. |
+| `session` | `viewFor` avec l'écran du rôle ; `dashboard()` ; `seeAs(role)` ; `force(cible)`, tracé comme venant du MJ. |
+| `connections` | `view` envoyée à la connexion puis, sur `pushViews()`, à chaque tablette dont la vue a changé (comparée à la dernière envoyée). |
+| `backoffice` | `tableau` dans `bo:etat` (rafraîchi après chaque changement d'état) ; `bo:force` ; `bo:seeAs`. |
+| front | Back-office : tableau de bord (`components/TableauDeBord.vue`). Tablettes : la vue reçue est rangée dans `connexion.vue` (`state/connexion.ts`). |
+| outils | Fausse tablette : affiche chaque vue reçue. Faux MJ : `forcer noeud.sortie`, `forcer noeud.entree=valeur`, `voir <rôle>`, `tableau`. Contrôle Docker : le MJ force l'alarme, la vue du master change sans action du joueur. |
 
-**Terminé quand**
-- master et ops reçoivent des vues différentes ; après le bon code d'alarme, seule la vue du master contient la session de Maël ;
-- `bo:seeAs { role: 'ops' }` renvoie exactement ce que reçoit une ops ;
-- le tableau de bord montre le post de David « à venir après `mailDavid.sent` », puis « visible » ;
-- `bo:force` sur `alarmPanel.solved` fait avancer la partie, et c'est tracé.
+**Reste côté front (Joao)** : construire le bureau à partir de `connexion.vue` (applications et champs de saisie des `nodes`, avec leur `id` pour envoyer `cmd`), à la place de `ecrans.ts`.
 
 ---
 

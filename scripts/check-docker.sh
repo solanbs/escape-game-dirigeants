@@ -130,7 +130,23 @@ kill "$ops_pid" 2>/dev/null || true
 rm -f "$ops_log"
 ok "page mise à jour en direct (cmd du master → page:update chez l'ops)"
 
-# 11. Aucune erreur dans les logs du serveur
+# 11. Les vues poussées par le serveur : le master reçoit sa vue à la connexion,
+#     puis, quand le MJ force une étape (aucune action du joueur), sa nouvelle vue.
+master_log=$(mktemp)
+SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "${CHECK_MASTER_PASSWORD:-master123}" --code "$CODE" >"$master_log" 2>&1 &
+master_pid=$!
+for _ in $(seq 1 15); do grep -q "vue (écran" "$master_log" && break; sleep 1; done
+grep -q "alarmPanel" "$master_log" || fail "le master n'a pas reçu sa vue à la connexion"
+grep -q "maelSession" "$master_log" && fail "la session de Maël est visible avant l'alarme"
+contains "$(mj forcer alarmPanel.solved)" "déclenchée" || fail "le MJ n'arrive pas à forcer alarmPanel.solved (bo:force)"
+for _ in $(seq 1 10); do grep -q "maelSession" "$master_log" && break; sleep 1; done
+kill "$master_pid" 2>/dev/null || true
+grep -q "maelSession" "$master_log" || fail "la vue du master n'a pas été mise à jour après bo:force"
+rm -f "$master_log"
+contains "$(mj voir ops)" "voit : browser, cracker" || fail "bo:seeAs ne renvoie pas la vue des ops"
+ok "vues poussées (bo:force du MJ → view chez le master) et « voir comme » (bo:seeAs)"
+
+# 12. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi

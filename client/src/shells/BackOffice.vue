@@ -2,9 +2,9 @@
 /*
  * Back-office du maître du jeu (adresse /backoffice).
  *
- * Version minimale : connexion du MJ, ouverture d'une partie à partir d'un
- * scénario, code à donner aux joueurs, lancer / pause / reprise / fin, tablettes
- * connectées. Même modèle que l'écran de connexion des joueurs : on lit
+ * Connexion du MJ, ouverture d'une partie à partir d'un scénario, code à
+ * donner aux joueurs, lancer / pause / reprise / fin, tablettes connectées,
+ * puis le tableau de bord de la partie (components/TableauDeBord.vue). Même modèle que l'écran de connexion des joueurs : on lit
  * `state/backoffice.ts`, on appelle `network/backoffice.ts`.
  */
 import { computed, onMounted, ref } from 'vue'
@@ -19,6 +19,7 @@ import {
   terminerPartie,
 } from '@/network/backoffice'
 import Silhouettes from '@/components/Silhouettes.vue'
+import TableauDeBord from '@/components/TableauDeBord.vue'
 import { backoffice } from '@/state/backoffice'
 
 const identifiant = ref('mj')
@@ -96,6 +97,8 @@ onMounted(reprendreMJ)
           <button type="button" class="bo__danger" @click="terminer">Terminer la partie</button>
         </div>
       </section>
+
+      <TableauDeBord v-if="partie" />
 
       <!-- Aucune partie : en ouvrir une -->
       <form v-else class="bo__carte" @submit.prevent="ouvrir">

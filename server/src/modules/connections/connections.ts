@@ -11,13 +11,13 @@
 import type { Logger } from 'pino'
 import type { Server, Socket } from 'socket.io'
 import { z } from 'zod'
-import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, Welcome } from '@escape/shared'
+import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, ViewState, Welcome } from '@escape/shared'
 import type { SessionManager } from '../session/index.js'
 import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'dispatch' | 'info' | 'config'>
+  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config'>
   log: Logger
   /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
   onTabletsChanged?: () => void
@@ -27,6 +27,8 @@ export type ConnectionsDeps = {
 export type Connections = {
   /** La partie s'ouvre ou se termine : recréer les places, renvoyer les joueurs d'une partie finie. */
   sessionChanged(): void
+  /** L'état a changé : renvoyer à chaque tablette sa vue, si elle a changé. */
+  pushViews(): void
   /** L'état a changé : renvoyer aux tablettes les pages regardées qui ont changé. */
   pagesChanged(): void
   /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
@@ -40,8 +42,11 @@ const CommandSchema = z
 
 type SocketData = { role: string; token: string; sessionId: string }
 
-/** Les pages regardées par une tablette, avec la dernière version envoyée (JSON). */
-type Watcher = { socket: Socket; role: string; pages: Map<string, string> }
+/**
+ * Une tablette connectée : la dernière vue envoyée et les pages qu'elle regarde,
+ * avec la dernière version envoyée de chacune (JSON), pour n'envoyer que ce qui change.
+ */
+type Watcher = { socket: Socket; role: string; view: string; pages: Map<string, string> }
 
 export function attachConnections(io: Server, { session, log, onTabletsChanged }: ConnectionsDeps): Connections {
   const watchers = new Map<string, Watcher>()
@@ -84,6 +89,16 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
     io.emit('partie:etat', etat)
   }
 
+  /** Envoie sa vue à une tablette, si elle a changé depuis le dernier envoi. */
+  function sendView(watcher: Watcher): void {
+    const view: ViewState = session.viewFor(watcher.role)
+    const json = JSON.stringify(view)
+    if (json === watcher.view) return
+    watcher.view = json
+    watcher.socket.emit('view', view)
+    log.debug({ role: watcher.role, noeuds: view.nodes.map((n) => n.id) }, 'vue envoyée')
+  }
+
   // 1. À l'ouverture du socket : (code + mot de passe) ou jeton → rôle, ou refus.
   io.use((socket, next) => {
     const auth = (socket.handshake.auth ?? {}) as { code?: unknown; password?: unknown; token?: unknown }
@@ -114,12 +129,13 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
   // 2. Connexion acceptée : salle du rôle + welcome.
   io.on('connection', (socket) => {
     const { role, token } = socket.data as SocketData
-    const watcher: Watcher = { socket, role, pages: new Map() }
+    const watcher: Watcher = { socket, role, view: '', pages: new Map() }
     watchers.set(socket.id, watcher)
 
     void socket.join(role)
     const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token }
     socket.emit('welcome', welcome)
+    sendView(watcher)
     log.info({ role, socketId: socket.id, connectes: seats?.connected() }, 'tablette connectée')
     broadcastEtat()
     onTabletsChanged?.()
@@ -166,7 +182,6 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
           node,
           input,
           payload: value,
-          // Rôle lu dans config.yaml ; le type deviendra un simple texte à l'étape 5.
           from: { kind: 'player', role, deviceId: socket.id },
         }),
       )
@@ -186,6 +201,10 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
     sessionChanged() {
       syncSeats()
       broadcastEtat()
+    },
+
+    pushViews() {
+      for (const watcher of watchers.values()) sendView(watcher)
     },
 
     pagesChanged() {

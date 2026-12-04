@@ -11,11 +11,21 @@
  * Toutes les actions du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
-import type { NodeView, PageView, Role, ScenarioSummary, SessionInfo, SessionStatus, ViewState } from '@escape/shared'
+import type {
+  Forcer,
+  NodeView,
+  PageView,
+  Role,
+  ScenarioSummary,
+  SessionInfo,
+  SessionStatus,
+  TableauDeBord,
+  ViewState,
+} from '@escape/shared'
 import { ScenarioError, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
-import type { Effect, EngineInput, InputResult } from '../timeline/index.js'
-import { isVisible, page as pageFor } from '../views/index.js'
+import type { Effect, EngineInput, InputResult, RunResult } from '../timeline/index.js'
+import { explainCondition, explainPages, isVisible, page as pageFor, visiblePages } from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
 import type { Outputs, Session, SessionRepo } from './ports.js'
 import { makeGameCode, makeSessionId } from './sessionId.js'
@@ -111,6 +121,7 @@ export class SessionManager {
     const fired = s?.state.fired ?? []
     return {
       role,
+      ecran: this.config?.roles[role]?.ecran ?? '',
       session: this.info,
       // `visible` du nœud, évalué par le module views (même règle que les pages).
       nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired)) : [],
@@ -120,6 +131,63 @@ export class SessionManager {
   /** Ce que voit le MJ : tous les nœuds, actifs ou non, avec leur état brut. */
   gmView(): NodeView[] {
     return this.isOpen ? this.game!.engine.gmView(this.session!.state) : []
+  }
+
+  /**
+   * Le tableau de bord du MJ : chaque nœud (état, config, qui le voit, entrées
+   * et sorties), les sorties déclenchées, et chaque page expliquée.
+   */
+  dashboard(): TableauDeBord | null {
+    if (!this.isOpen) return null
+    const { engine, pages } = this.game!
+    const fired = this.session!.state.fired
+    const ports = engine.ports()
+    return {
+      fired: [...fired],
+      noeuds: engine.gmView(this.session!.state).map((node) => {
+        const def = engine.scenario.nodes[node.id]!
+        return {
+          id: node.id,
+          type: node.type,
+          enabled: node.enabled,
+          etat: node.data,
+          config: def.config,
+          allow: def.allow ?? [],
+          visibilite: explainCondition(def.visible ?? [], fired),
+          entrees: ports[node.id]?.inputs ?? [],
+          sorties: [...(ports[node.id]?.outputs ?? [])],
+        }
+      }),
+      pages: explainPages(pages, fired),
+    }
+  }
+
+  /** Exactement ce que reçoit une tablette de ce rôle : sa vue et les pages qu'elle peut ouvrir. */
+  seeAs(role: Role): { vue: ViewState; pages: PageView[] } {
+    if (!this.isOpen) throw new GameError('Aucune partie ouverte')
+    if (!this.config!.roles[role]) {
+      throw new GameError(`Rôle inconnu « ${role} » (rôles : ${Object.keys(this.config!.roles).join(', ')})`)
+    }
+    return { vue: this.viewFor(role), pages: visiblePages(this.game!.pages, role, this.session!.state.fired) }
+  }
+
+  /**
+   * Le MJ force une étape : une entrée (avec une valeur, comme si un joueur
+   * l'envoyait, mais sans contrôle de droits) ou directement une sortie.
+   * Tracé dans le journal comme venant du MJ.
+   */
+  force(target: Forcer): InputResult {
+    if (!this.isOpen) throw new GameError('Aucune partie ouverte')
+    if ('input' in target) return this.dispatch({ ...target, from: { kind: 'gm' } })
+
+    let run
+    try {
+      run = this.game!.engine.fire(this.session!.state, target.node, target.output, { kind: 'gm' })
+    } catch (err) {
+      this.log.error({ err, target }, 'erreur du moteur, action annulée')
+      return { ok: false, message: 'Erreur interne' }
+    }
+    return this.applyRun(run, 'mj', `${target.node}.${target.output} (forcée)`)
   }
 
   // -------------------------------------------------------------------------
@@ -217,9 +285,16 @@ export class SessionManager {
       this.log.error({ err, input }, 'erreur du moteur, action annulée')
       return { ok: false, message: 'Erreur interne' }
     }
+    return this.applyRun(run, describeActor(input.from), `${input.node}.${input.input}`)
+  }
 
-    const who = describeActor(input.from)
-    const what = `${input.node}.${input.input}`
+  /**
+   * Garde le résultat du moteur : nouvel état, journal, effets, puis envoi des
+   * vues et des pages à toutes les tablettes concernées (pas seulement à celle
+   * qui a agi).
+   */
+  private applyRun(run: RunResult, who: string, what: string): InputResult {
+    const s = this.session!
 
     // Refusé avant même d'entrer dans le moteur (droits, nœud inconnu…).
     if (run.trace.length === 0) {

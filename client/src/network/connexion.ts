@@ -20,9 +20,11 @@
  *   - si le serveur refuse le jeton (« jeton inconnu », par exemple après son
  *     redémarrage), on revient à l'écran de connexion ;
  *   - quand le MJ termine la partie, le serveur envoie `partie:terminee` : retour
- *     à l'écran de connexion.
+ *     à l'écran de connexion ;
+ *   - le serveur pousse `view` (ce que voit la tablette) à la connexion et à chaque
+ *     changement : rangée dans `connexion.vue`.
  */
-import type { EtatPartie, PartieTerminee, Welcome } from '@escape/shared'
+import type { EtatPartie, PartieTerminee, ViewState, Welcome } from '@escape/shared'
 import { connexion } from '@/state/connexion'
 import { socket } from './socket'
 
@@ -55,7 +57,7 @@ export function reprendreConnexion(): void {
 export function seDeconnecter(): void {
   oublierJeton()
   socket.disconnect()
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: '', partie: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: '', partie: null, vue: null })
 }
 
 // ---------------------------------------------------------------------------
@@ -85,7 +87,16 @@ socket.on('connect_error', (err: Error) => {
   } else {
     connexion.erreur = traduireRefus(err.message)
   }
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, partie: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, partie: null, vue: null })
+})
+
+/**
+ * Ce que voit cette tablette (son écran, les nœuds de son rôle : applications,
+ * champs de saisie…). Le serveur l'envoie à la connexion, puis chaque fois
+ * qu'elle change, sans qu'on la demande : action d'un autre joueur, du MJ, de l'IoT…
+ */
+socket.on('view', (vue: ViewState) => {
+  connexion.vue = vue
 })
 
 /** État de la partie (salle d'attente, lancement, pause) : envoyé à chaque changement. */
@@ -96,7 +107,7 @@ socket.on('partie:etat', (etat: EtatPartie) => {
 /** Le MJ a terminé la partie : retour à l'écran de connexion. */
 socket.on('partie:terminee', (fin: PartieTerminee) => {
   oublierJeton()
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: fin.message, partie: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: fin.message, partie: null, vue: null })
 })
 
 /** Coupure réseau : on reste « connectée », socket.io se reconnecte avec le jeton. */

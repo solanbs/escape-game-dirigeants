@@ -125,6 +125,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - qu'une tablette se connecte avec le code de la partie et un mot de passe de rôle, et qu'un mauvais mot de passe est refusé ;
    - qu'une tablette reçoit les pages de son rôle, et pas celles d'un autre rôle ;
    - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
+   - que les vues sont poussées : quand le MJ force une étape, la vue du master change sans action du joueur ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
 
    Si une fonctionnalité importante est ajoutée, **ajouter sa vérification** dans `scripts/check-docker.sh`.

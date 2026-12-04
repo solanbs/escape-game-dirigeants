@@ -11,13 +11,16 @@ import { randomUUID } from 'node:crypto'
 import type { Logger } from 'pino'
 import type { Namespace } from 'socket.io'
 import { z } from 'zod'
-import type { BackofficeState, BackofficeWelcome, CommandResult, PlacesRole } from '@escape/shared'
+import type { BackofficeState, BackofficeWelcome, CommandResult, PlacesRole, VoirCommeResult } from '@escape/shared'
 import { GameError, type SessionManager } from '../session/index.js'
 import type { GmAccount } from './account.js'
 
 export type BackofficeDeps = {
   account: GmAccount
-  session: Pick<SessionManager, 'info' | 'scenarios' | 'create' | 'start' | 'pause' | 'resume' | 'end'>
+  session: Pick<
+    SessionManager,
+    'info' | 'scenarios' | 'create' | 'start' | 'pause' | 'resume' | 'end' | 'dashboard' | 'seeAs' | 'force'
+  >
   /** Places et tablettes connectées, par rôle (fourni par connections, via index.ts). */
   roles: () => Record<string, PlacesRole>
   log: Logger
@@ -29,6 +32,11 @@ export type Backoffice = {
 }
 
 const ChargerSchema = z.object({ scenario: z.string().min(1), equipe: z.string().min(1) }).strict()
+const ForcerSchema = z.union([
+  z.object({ node: z.string().min(1), input: z.string().min(1), payload: z.unknown().optional() }).strict(),
+  z.object({ node: z.string().min(1), output: z.string().min(1) }).strict(),
+])
+const VoirCommeSchema = z.object({ role: z.string().min(1) }).strict()
 
 /** Salle Socket.IO des MJ connectés. */
 const ROOM = 'mj'
@@ -38,7 +46,7 @@ export function attachBackoffice(nsp: Namespace, { account, session, roles, log 
   const tokens = new Set<string>()
 
   function state(): BackofficeState {
-    return { scenarios: session.scenarios(), partie: session.info, roles: roles() }
+    return { scenarios: session.scenarios(), partie: session.info, roles: roles(), tableau: session.dashboard() }
   }
 
   // 1. À l'ouverture du socket : identifiant + mot de passe, ou jeton.
@@ -101,6 +109,29 @@ export function attachBackoffice(nsp: Namespace, { account, session, roles, log 
     command('bo:pause', () => (session.pause(), 'partie en pause'))
     command('bo:reprendre', () => (session.resume(), 'partie reprise'))
     command('bo:terminer', () => (session.end(), 'partie terminée'))
+
+    // Forcer une étape : une entrée (avec une valeur) ou directement une sortie. Tracé dans le journal.
+    command('bo:force', (payload) => {
+      const request = ForcerSchema.safeParse(payload)
+      if (!request.success) throw new GameError('Indiquez un nœud et une entrée (input) ou une sortie (output)')
+      const result = session.force(request.data)
+      if (!result.ok) throw new GameError(result.message ?? 'refusé')
+      return result.message ?? 'fait'
+    })
+
+    // Voir exactement ce que reçoit une tablette de ce rôle (sans rien changer à la partie).
+    socket.on('bo:seeAs', (payload: unknown, ack: unknown) => {
+      if (typeof ack !== 'function') return
+      const reply = ack as (r: VoirCommeResult) => void
+      const request = VoirCommeSchema.safeParse(payload)
+      if (!request.success) return reply({ ok: false, message: 'Indiquez un rôle' })
+      try {
+        reply({ ok: true, ...session.seeAs(request.data.role) })
+      } catch (err) {
+        if (!(err instanceof GameError)) log.error({ err }, 'back-office : erreur interne')
+        reply({ ok: false, message: err instanceof GameError ? err.message : 'Erreur interne' })
+      }
+    })
 
     socket.on('disconnect', () => log.info({ socketId: socket.id }, 'back-office : MJ déconnecté'))
   })

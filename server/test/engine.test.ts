@@ -242,3 +242,29 @@ describe('types de nœuds', () => {
     assert.deepEqual(s.nodes.count?.data, { n: 1 })
   })
 })
+
+describe('le MJ force une sortie (fire)', () => {
+  it('la sortie entre dans fired et les liens sont suivis ; le nœud lui-même ne change pas', () => {
+    const before = engine.init()
+    const copy = structuredClone(before)
+    const { state, effects, trace, result } = engine.fire(before, 'lock', 'solved', gm)
+
+    assert.equal(result.ok, true)
+    assert.ok(state.fired.includes('lock.solved'))
+    assert.equal(state.nodes.tool?.enabled, true)
+    assert.deepEqual(effects, [{ type: 'cue', name: 'success' }])
+    assert.deepEqual(trace[0], { kind: 'forced', node: 'lock', output: 'solved', from: 'mj' })
+    assert.deepEqual(state.nodes.lock?.data, { solved: false, attempts: 0 })
+    assert.deepEqual(before, copy, 'fonction pure')
+  })
+
+  it('refuse une sortie ou un nœud inconnus, sans rien changer', () => {
+    const state = engine.init()
+    assert.equal(engine.fire(state, 'lock', 'ouvert', gm).result.ok, false)
+    assert.equal(engine.fire(state, 'nope', 'solved', gm).result.ok, false)
+  })
+
+  it('liste les entrées (communes comprises) et les sorties de chaque nœud', () => {
+    assert.deepEqual(engine.ports().lock, { inputs: ['submit', 'enable', 'disable'], outputs: ['solved', 'failed'] })
+  })
+})
