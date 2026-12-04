@@ -16,8 +16,8 @@ defineProps<{ avecCourrier: boolean }>()
 
 defineEmits<{
   close: []
-  /** id de la page YAML cliquée (nom de son fichier). */
-  openSite: [siteId: string]
+  /** url de la page cliquée : App.vue la demande au serveur (page:watch). */
+  openSite: [url: string]
   openMail: []
 }>()
 
@@ -156,15 +156,13 @@ const resultats = computed(() => rechercher(requeteLancee.value))
           <p class="search-feedback">
             Résultats de recherche pour : <strong>{{ requeteLancee }}</strong>
           </p>
-          <!-- Un résultat sans page YAML derrière (id absent) s'affiche mais ne s'ouvre pas. -->
+          <!-- Le serveur décide si la page existe : sinon, le navigateur affiche une 404. -->
           <button
             v-for="r in resultats"
             :key="r.url"
             class="search-result"
             type="button"
-            :disabled="!r.id"
-            :title="r.id ? undefined : 'Aucune page pour cette adresse (url absente des YAML de pages)'"
-            @click="r.id && $emit('openSite', r.id)"
+            @click="$emit('openSite', r.url)"
           >
             <span class="search-result__url">{{ r.url }}</span>
             <strong>{{ r.title }}</strong>

@@ -9,11 +9,13 @@ import PageFacebook from '@/components/PageFacebook.vue'
 import PageFictive from '@/components/PageFictive.vue'
 import PageForum from '@/components/PageForum.vue'
 import PageIndexFile from '@/components/PageIndexFile.vue'
+import Page404 from '@/components/Page404.vue'
 import PageLinkedin from '@/components/PageLinkedin.vue'
 import PageSite from '@/components/PageSite.vue'
-import { pages } from '@/data/pages'
 import { applisDeLEcran, type Appli } from '@/ecrans'
 import { reprendreConnexion, seDeconnecter } from '@/network/connexion'
+import { fermerPage, ouvrirPage as demanderPage } from '@/network/pages'
+import { pageOuverte } from '@/state/pages'
 import BackOffice from '@/shells/BackOffice.vue'
 import Connexion from '@/shells/Connexion.vue'
 import SalleAttente from '@/shells/SalleAttente.vue'
@@ -21,8 +23,6 @@ import { connexion } from '@/state/connexion'
 
 /** Écran affiché dans l'application. On arrive sur le bureau. */
 const page = ref<'windows' | 'google' | 'mail' | 'site'>('windows')
-/** Page fictive ouverte depuis Google : nom de son fichier YAML dans scenarios/scenario1_red_team/pages/. */
-const siteId = ref('')
 
 /**
  * Applications de cette tablette, d'après l'écran que config.yaml donne à son rôle
@@ -32,8 +32,8 @@ const applis = computed(() => applisDeLEcran(connexion.ecran))
 const peut = (appli: Appli) => applis.value.includes(appli)
 
 /**
- * Enveloppe à utiliser pour chaque template (champ `template:` des YAML).
- * Pour un nouveau template : créer son enveloppe Page<Nom>.vue et l'ajouter ici.
+ * Enveloppe à utiliser pour chaque template (champ `template` de la page reçue).
+ * Pour un nouveau template : créer son enveloppe Page<Nom>.vue (prop `page`) et l'ajouter ici.
  * Un template absent de cette table (faute de frappe…) est affiché par PageFictive,
  * qui montre un message « template inconnu » au lieu d'un écran vide.
  */
@@ -47,11 +47,22 @@ const ENVELOPPES: Record<string, Component> = {
   Site: PageSite,
 }
 
-const enveloppe = computed(() => ENVELOPPES[pages[siteId.value]?.template ?? ''])
+/** Enveloppe de la page reçue du serveur (state/pages.ts) ; PageFictive si template inconnu. */
+const enveloppe = computed(() => {
+  const recue = pageOuverte.page
+  return recue ? (ENVELOPPES[recue.template] ?? PageFictive) : null
+})
 
-function ouvrirPage(id: string) {
-  siteId.value = id
+/** Clic sur un résultat Google : on demande la page au serveur (page:watch). */
+function ouvrirPage(url: string) {
+  demanderPage(url)
   page.value = 'site'
+}
+
+/** Retour à Google depuis une page : on arrête de la regarder (page:unwatch). */
+function retourGoogle() {
+  fermerPage()
+  page.value = 'google'
 }
 
 /** Le back-office du MJ a son propre portail : l'adresse /backoffice. */
@@ -109,19 +120,18 @@ onMounted(() => {
       @badge-obtenu="() => {}"
     />
 
-    <!-- Pages fictives -->
-    <!-- :key force une nouvelle enveloppe à chaque page (sinon deux articles de suite
-         réutiliseraient la même, sans recharger le contenu). -->
+    <!-- Pages fictives : la page vient du serveur (state/pages.ts). :key = une nouvelle
+         enveloppe à chaque page (sinon deux articles de suite garderaient l'ancienne). -->
     <component
       :is="enveloppe"
-      v-else-if="enveloppe"
-      :key="siteId"
-      :site-id="siteId"
-      @back="page = 'google'"
+      v-else-if="enveloppe && pageOuverte.statut === 'affichee' && pageOuverte.page"
+      :key="pageOuverte.page.url"
+      :page="pageOuverte.page"
+      @back="retourGoogle"
     />
 
-    <!-- Template sans enveloppe ou page introuvable : message explicite. -->
-    <PageFictive v-else :key="siteId" :site-id="siteId" @back="page = 'google'" />
+    <!-- Chargement, page introuvable (ok: false) ou disparue (page: null) -->
+    <Page404 v-else @back="retourGoogle" />
   </div>
 </template>
 

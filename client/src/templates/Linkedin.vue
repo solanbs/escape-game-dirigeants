@@ -10,6 +10,7 @@
  * Infos, Activité, Expérience, Formation ; les compétences dans la colonne de droite.
  * Une rubrique vide (absente ou "") ne s'affiche pas.
  */
+import { computed } from 'vue'
 import '@/styles/style_linkedin.css'
 import type { LinkedinData } from '@escape/shared'
 import { enGras, paragraphes } from '@/data/texte'
@@ -25,11 +26,15 @@ function periode(debut?: string, fin?: string) {
   return `${debut || '?'} – ${fin || "aujourd'hui"}`
 }
 
-/** Seules les lignes non vides comptent (le YAML peut contenir des champs ""). */
-const experiences = (props.data.experiences ?? []).filter((e) => e.poste || e.entreprise)
-const formations = (props.data.formations ?? []).filter((f) => f.ecole)
-const competences = (props.data.competences ?? []).filter(Boolean)
-const activite = (props.data.activite ?? []).filter((p) => p.texte)
+/**
+ * Seules les lignes non vides comptent (le YAML peut contenir des champs "").
+ * computed : recalculé quand le serveur envoie la page mise à jour (page:update),
+ * par exemple un nouveau post qui apparaît en cours de partie.
+ */
+const experiences = computed(() => (props.data.experiences ?? []).filter((e) => e.poste || e.entreprise))
+const formations = computed(() => (props.data.formations ?? []).filter((f) => f.ecole))
+const competences = computed(() => (props.data.competences ?? []).filter(Boolean))
+const activite = computed(() => (props.data.activite ?? []).filter((p) => p.texte))
 </script>
 
 <template>

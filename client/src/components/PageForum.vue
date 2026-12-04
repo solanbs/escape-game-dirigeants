@@ -1,23 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import '@/styles/style_google.css'
-import type { ForumData } from '@escape/shared'
-import { pageAvecTemplate } from '@/data/pages'
+import type { ForumData, PageView } from '@escape/shared'
 import Forum from '@/templates/Forum.vue'
 
-const props = defineProps<{ siteId: string }>()
+const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: [] }>()
 
-// 1. Trouver la page (scenarios/scenario1_red_team/pages/<siteId>.yml)
-const page = pageAvecTemplate(props.siteId, 'Forum')
-// La vérification du template garantit la forme de `data` (le serveur validera le YAML).
-const data = page?.data as ForumData | undefined
+const data = computed(() => props.page.data as ForumData)
 
-// Domaine affiché dans l'onglet : début de l'url (« leboncoin.fr/annonce/… » → « leboncoin.fr »)
-const domaine = page?.url.split('/')[0] ?? ''
+const domaine = computed(() => props.page.url.split('/')[0])
 </script>
 
 <template>
-  <div v-if="page && data" class="browser-window browser-window--maximized fake-site-browser">
+  <div class="browser-window browser-window--maximized fake-site-browser">
     <!-- 2. Barre du navigateur : identique pour toutes les pages, remplie par l'enveloppe -->
     <div class="browser-tabs">
       <button class="browser-tab" type="button" @click="$emit('back')">
