@@ -129,6 +129,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - que le journal marche : une ops retrouve l'annonce du scénario, reçoit en direct un indice du MJ, et ne voit jamais la mécanique du jeu ;
    - que le temps marche : un compte à rebours lancé par le scénario est visible du MJ et s'arrête pendant la pause ;
    - que le faux Google répond côté serveur, sans exiger le mot-clé exact, avec seulement les résultats permis à la tablette ;
+   - qu'un redémarrage du serveur en pleine partie ne perd rien (partie, avancement, compte à rebours, jeton d'une tablette) ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
 
    Si une fonctionnalité importante est ajoutée, **ajouter sa vérification** dans `scripts/check-docker.sh`.

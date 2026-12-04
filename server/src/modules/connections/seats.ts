@@ -7,6 +7,8 @@
  *   son rôle après un redémarrage, sans repasser par la limite.
  * - Chaque tablette a un identifiant lisible et stable (« ops-2 »), qui suit son
  *   jeton : le MJ s'en sert pour lui adresser un indice. Ce n'est pas un secret.
+ * - Les tablettes déjà venues (`known`, sauvegardées par la session) gardent leur
+ *   jeton après un redémarrage du serveur ; chaque nouvelle est signalée (`onNew`).
  */
 import { randomUUID } from 'node:crypto'
 import type { ScenarioConfig } from '../scenario-loader/index.js'
@@ -28,13 +30,25 @@ export type Seats = {
   tablets(): { id: string; role: string; connectee: boolean }[]
 }
 
-export function createSeats(config: ScenarioConfig): Seats {
+/** Une tablette déjà venue : son jeton, son rôle, son identifiant. */
+export type KnownTablet = { token: string; role: string; id: string }
+
+export function createSeats(
+  config: ScenarioConfig,
+  options: { known?: readonly KnownTablet[]; onNew?: (tablet: KnownTablet) => void } = {},
+): Seats {
   /** jeton → rôle (tous les jetons donnés depuis le démarrage). */
   const roleOf = new Map<string, string>()
   /** jeton → nombre de connexions ouvertes avec ce jeton. */
   const openSockets = new Map<string, number>()
   /** jeton → identifiant de la tablette (« ops-2 »). */
   const tabletOf = new Map<string, string>()
+  for (const t of options.known ?? []) {
+    // Un rôle retiré de config.yaml depuis : ses tablettes ne peuvent plus revenir.
+    if (!config.roles[t.role]) continue
+    roleOf.set(t.token, t.role)
+    tabletOf.set(t.token, t.id)
+  }
 
   /** Nombre de tablettes connectées pour un rôle (un jeton = une tablette). */
   function countConnected(role: string): number {
@@ -59,6 +73,7 @@ export function createSeats(config: ScenarioConfig): Seats {
       const number = [...roleOf.values()].filter((r) => r === role).length + 1
       roleOf.set(token, role)
       tabletOf.set(token, `${role}-${number}`)
+      options.onNew?.({ token, role, id: `${role}-${number}` })
       open(token)
       return { ok: true, role, token, tablette: tabletOf.get(token)! }
     },

@@ -9,7 +9,7 @@
 
 | Partie | État |
 |---|---|
-| Modules `timeline` (+ types de nœuds), `session`, `persistence` (en mémoire), `iot` | ✅ dans `server/src/modules/`, un `index.ts` chacun |
+| Modules `timeline` (+ types de nœuds), `session`, `persistence` (SQLite), `iot` | ✅ dans `server/src/modules/`, un `index.ts` chacun |
 | Moteur : nœuds, liens, droits (`allow`), garde-fous | ✅ testé |
 | Sessions : cycle de vie, id lisible, logs par session, reprise | ✅ testé |
 | IoT : adaptateur serveur + `iot-gateway` (devices factices) | ✅ testé, pas encore relié à la session |
@@ -25,6 +25,7 @@
 | Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
 | Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front lit encore `search.yaml` (à brancher sur `network/recherche.ts`) |
 | Raccordement IoT | ❌ étape 10 (responsable IoT) |
+| Sauvegarde SQLite : un redémarrage en pleine partie reprend tout, jetons des tablettes compris (étape 11) | ✅ testé, essayé dans Docker (`docker compose restart game`) |
 
 **Commandes utiles**
 
@@ -49,7 +50,7 @@ npm run tablette -w @escape/server -- ops123 --search "le linkedin de david"    
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
+**Encore provisoire dans le code** : les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12). Les comptes du MJ (jetons du back-office) restent en mémoire : après un redémarrage, le MJ se reconnecte avec son mot de passe.
 
 ---
 
@@ -381,14 +382,21 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 11 : la sauvegarde SQLite
+### Étape 11 : la sauvegarde SQLite ✅ faite
 
 **But** : un redémarrage du serveur en pleine partie ne perd rien.
 
-| Où | Ce qu'on ajoute |
+| Où | Ce qui a été fait |
 |---|---|
-| `persistence` | `SqliteSessionRepo` (même interface que le repo en mémoire) : tables `sessions` et `journal`, dans `./data`. |
-| `index.ts` | Utiliser SQLite à la place de la mémoire. |
+| `persistence` | `SqliteSessionRepo` avec `node:sqlite` (intégré à Node 22, aucune dépendance native à compiler dans l'image) : tables `sessions` (la session en JSON, horloge et réveils compris), `journal`, `tablets` (jetons) ; WAL. Le dépôt en mémoire garde la même interface, pour les tests. |
+| `session` | `tablets()` / `recordTablet()` : les jetons passent par la session, jamais par `SessionInfo` (qui part vers les tablettes). Id de session unique (`-2`, `-3`… si la même équipe rejoue dans la minute). |
+| `connections` | Les places partent des tablettes sauvegardées (`createSeats(config, { known, onNew })`) : même jeton, même rôle, même identifiant après un redémarrage. |
+| `index.ts` | SQLite dans `data/sessions.sqlite` (`SESSIONS_DB` pour un autre fichier, `:memory:` pour ne rien garder) ; fermé proprement à l'arrêt. |
+| Docker | `SESSIONS_DB` transmis par `docker-compose.yml` ; le contrôle utilise une base jetable dans le conteneur et vérifie un `docker compose restart game` en pleine partie. |
+
+**Constaté** : même contrat testé sur les deux dépôts ; un « serveur » arrêté puis relancé sur le même fichier reprend la partie, l'avancement, le journal de chaque tablette, le compte à rebours (avec le temps qui restait), et les tablettes reviennent avec leur jeton (une nouvelle ops reçoit le numéro suivant).
+
+À savoir : Node affiche un avertissement « SQLite is an experimental feature » au démarrage. Il est sans conséquence.
 
 **Terminé quand** : on redémarre le serveur en pleine partie ; la session, l'état, le journal et les comptes à rebours reprennent ; les tablettes se reconnectent avec leur jeton (les jetons sont donc sauvegardés eux aussi).
 

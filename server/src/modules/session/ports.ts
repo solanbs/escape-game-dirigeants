@@ -22,6 +22,13 @@ export type GameClock = {
 /** Une session = ses infos publiques + l'état du moteur + son horloge. */
 export type Session = SessionInfo & { state: EngineState; clock: GameClock }
 
+/**
+ * Une tablette venue dans la partie : son jeton (SECRET : jamais dans un log ni
+ * dans SessionInfo), son rôle et son identifiant lisible (« ops-2 »).
+ * Sauvegardée pour qu'après un redémarrage du serveur, elle revienne avec son jeton.
+ */
+export type TabletRecord = { token: string; role: string; id: string }
+
 /** Les sorties du jeu. */
 export interface Outputs {
   /** Une partie s'ouvre, change de statut ou se termine. */
@@ -40,9 +47,15 @@ export interface Outputs {
 export interface SessionRepo {
   /** La session non terminée, s'il y en a une (reprise après redémarrage). */
   loadActive(): Session | null
+  /** Une session de cet id existe-t-elle déjà (même terminée) ? Pour ne jamais écraser un historique. */
+  exists(sessionId: string): boolean
   save(session: Session): void
   /** Ajoute une entrée au journal de la session. */
   appendJournal(sessionId: string, entry: JournalEntry): void
   /** Tout le journal d'une session, dans l'ordre. */
   journal(sessionId: string): JournalEntry[]
+  /** Une nouvelle tablette dans la partie (son jeton). */
+  addTablet(sessionId: string, tablet: TabletRecord): void
+  /** Les tablettes de la partie, dans l'ordre d'arrivée. */
+  tablets(sessionId: string): TabletRecord[]
 }

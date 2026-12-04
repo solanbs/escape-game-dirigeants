@@ -29,7 +29,7 @@ import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor' | 'search'>
+  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor' | 'search' | 'tablets' | 'recordTablet'>
   log: Logger
   /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
   onTabletsChanged?: () => void
@@ -83,7 +83,8 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
       socket.emit('partie:terminee', message)
       socket.disconnect(true)
     }
-    seats = openId ? createSeats(session.config!) : null
+    // Les tablettes déjà venues (sauvegardées) reviennent avec leur jeton, même après un redémarrage.
+    seats = openId ? createSeats(session.config!, { known: session.tablets(), onNew: (t) => session.recordTablet(t) }) : null
     seatsSession = openId
   }
   syncSeats()

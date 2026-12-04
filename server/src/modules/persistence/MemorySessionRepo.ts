@@ -1,5 +1,5 @@
 import type { JournalEntry } from '@escape/shared'
-import type { Session, SessionRepo } from '../session/index.js'
+import type { Session, SessionRepo, TabletRecord } from '../session/index.js'
 
 /**
  * Stockage en mémoire : perdu au redémarrage.
@@ -8,12 +8,17 @@ import type { Session, SessionRepo } from '../session/index.js'
 export class MemorySessionRepo implements SessionRepo {
   readonly sessions = new Map<string, Session>()
   readonly journals = new Map<string, JournalEntry[]>()
+  readonly tabletsBySession = new Map<string, TabletRecord[]>()
 
   loadActive(): Session | null {
     for (const session of this.sessions.values()) {
       if (session.status !== 'ended') return structuredClone(session)
     }
     return null
+  }
+
+  exists(sessionId: string): boolean {
+    return this.sessions.has(sessionId)
   }
 
   save(session: Session): void {
@@ -28,5 +33,15 @@ export class MemorySessionRepo implements SessionRepo {
 
   journal(sessionId: string): JournalEntry[] {
     return structuredClone(this.journals.get(sessionId) ?? [])
+  }
+
+  addTablet(sessionId: string, tablet: TabletRecord): void {
+    const list = this.tabletsBySession.get(sessionId) ?? []
+    list.push({ ...tablet })
+    this.tabletsBySession.set(sessionId, list)
+  }
+
+  tablets(sessionId: string): TabletRecord[] {
+    return structuredClone(this.tabletsBySession.get(sessionId) ?? [])
   }
 }

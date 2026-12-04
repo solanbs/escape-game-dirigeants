@@ -42,7 +42,7 @@ import {
   visiblePages,
 } from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
-import type { Outputs, Session, SessionRepo } from './ports.js'
+import type { Outputs, Session, SessionRepo, TabletRecord } from './ports.js'
 import { makeGameCode, makeSessionId } from './sessionId.js'
 
 /** Erreur « normale » (mauvais usage), à renvoyer telle quelle au MJ. */
@@ -202,6 +202,16 @@ export class SessionManager {
     }
   }
 
+  /** Les tablettes venues dans la partie ouverte, avec leur jeton (pour les places : module connections). */
+  tablets(): TabletRecord[] {
+    return this.isOpen ? this.repo.tablets(this.session!.id) : []
+  }
+
+  /** Une nouvelle tablette : sauvegardée, pour qu'elle revienne avec son jeton après un redémarrage. */
+  recordTablet(tablet: TabletRecord): void {
+    if (this.isOpen) this.repo.addTablet(this.session!.id, tablet)
+  }
+
   /** Les indices préparés du scénario (indices/*.yml). */
   indices(): readonly IndiceDef[] {
     return this.isOpen ? this.game!.indices : []
@@ -355,8 +365,12 @@ export class SessionManager {
 
     const now = this.now()
     this.game = game
+    // Même équipe, même minute (une partie relancée aussitôt) : -2, -3… jamais d'écrasement.
+    const base = makeSessionId(now, name)
+    let id = base
+    for (let n = 2; this.repo.exists(id); n++) id = `${base}-${n}`
     this.session = {
-      id: makeSessionId(now, name),
+      id,
       teamName: name,
       status: 'lobby',
       code: options.code ?? this.newCode(),

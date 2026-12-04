@@ -172,7 +172,7 @@ client/src/
 | **scenario-loader** | Lire un dossier de scénario et **tout vérifier** (section 5.7), quand le MJ le charge et au démarrage pour lister les scénarios. | `loadScenario(dossier)` | l'exécution de la partie |
 | **connections** | Les tablettes : mot de passe → rôle, places par rôle, jetons, salles, pages regardées, aller-retour des messages. | les sorties de la session : `pushViews`, `pagesChanged`, `journal` ; `tablettes()` (identifiant stable de chaque tablette, « ops-2 ») | les règles du jeu |
 | **backoffice** | **Le seul module qui connaît le MJ** : son compte, son portail (`/backoffice`, namespace Socket.IO à part), ses commandes (charger un scénario, lancer, pause, fin, forcer, envoyer un indice), son tableau de bord, le « voir comme… » et le journal complet (section 8). | `attachBackoffice`, `createGmAccount` ; la sortie `journal` | le réseau des joueurs, les fichiers du scénario |
-| **persistence** | Sauvegarder les sessions et le journal. | `loadActive`, `save`, `appendJournal`, `journal` | les règles du jeu |
+| **persistence** | Sauvegarder les sessions, le journal et les jetons des tablettes (SQLite ; en mémoire pour les tests). | `SqliteSessionRepo`, `MemorySessionRepo` : `loadActive`, `exists`, `save`, `appendJournal`, `journal`, `addTablet`, `tablets` | les règles du jeu |
 | **iot** | Dialoguer avec `iot-gateway` (section 11). | `IotPort` : `cue`, `onDoor`, `onCode`, `getSnapshot` | les règles du jeu |
 
 **Règles**
@@ -460,7 +460,8 @@ lobby ──► running ◄──► paused
 - Quand la partie se termine, les tablettes reçoivent `partie:terminee` et reviennent à l'écran de connexion ; leurs jetons ne valent plus rien.
 - Hors `running`, seul le MJ peut agir.
 - Chaque ligne de log porte la session (logger enfant pino).
-- Au démarrage, le serveur reprend la session non terminée.
+- Au démarrage, le serveur reprend la session non terminée (sauvegardée dans SQLite, `data/sessions.sqlite` ; `SESSIONS_DB` pour un autre fichier, `:memory:` pour ne rien garder) : état du moteur, réveils et horloge de jeu, journal, tablettes et leurs jetons.
+- L'id d'une session est unique : une équipe qui rejoue dans la même minute reçoit `-2`, `-3`… L'historique d'une partie n'est jamais écrasé.
 - Sans partie ouverte, aucune tablette ne peut se connecter (« aucune partie ouverte »).
 
 ### Le journal
@@ -529,7 +530,7 @@ mauvais mot de passe    ──────────────────�
 ```
 
 - Une place = une tablette connectée. Une reconnexion avec jeton n'est pas soumise à la limite.
-- Si le serveur refuse le jeton (« jeton inconnu », par exemple après un redémarrage tant que les jetons ne sont pas sauvegardés), la tablette revient à l'écran de connexion.
+- Les jetons sont sauvegardés avec la partie : après un redémarrage du serveur, une tablette revient avec son jeton, avec le même rôle et le même identifiant (« ops-2 »). Si le serveur refuse le jeton (« jeton inconnu » : partie terminée, ou jeton d'une autre partie), la tablette revient à l'écran de connexion.
 - Le rôle vient toujours du serveur (mot de passe ou jeton), jamais d'un champ que la tablette annonce.
 - Une tablette peut se connecter dès l'ouverture de la partie, mais ses actions sont refusées tant que le MJ ne l'a pas lancée. En attendant, elle affiche la **salle d'attente** : une silhouette par place prévue dans `config.yaml` (le `max` de chaque rôle), grise tant qu'elle est libre, bleue pour un master et verte pour une ops dès qu'une tablette s'y connecte. La même vue apparaît dans le back-office.
 
@@ -783,5 +784,5 @@ Les appareils resteraient des capteurs et des actionneurs, sans logique de scén
 | Vérification | `zod` (YAML au démarrage, messages entrants) |
 | Logs | pino, logger enfant par session |
 | IoT | `iot-gateway` (Node), Socket.IO `/iot` (section 11) |
-| Persistance | en mémoire, puis SQLite (`better-sqlite3`) |
+| Persistance | SQLite intégré à Node (`node:sqlite`, aucune dépendance native) ; en mémoire pour les tests |
 | Tests | vitest |
