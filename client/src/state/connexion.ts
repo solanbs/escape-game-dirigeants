@@ -21,6 +21,8 @@ export const connexion = reactive({
   role: '',
   /** Écran à afficher pour ce rôle (config.yaml du scénario), ex. « bureau ». */
   ecran: '',
+  /** Identifiant de cette tablette (« ops-2 »), à montrer au MJ s'il veut lui envoyer un indice. */
+  tablette: '',
   /** Le serveur est-il joignable en ce moment ? (faux pendant une coupure réseau) */
   enLigne: false,
   /** Dernier message d'erreur à montrer à l'utilisateur, vide sinon. */

@@ -7,8 +7,9 @@
 #                                └──► Chemin des plans ───┴─► (les deux) ──► outil Exfiltration
 #
 # Il montre : un enchaînement séquentiel, deux énigmes en parallèle (AllOf),
-# des applications qui se débloquent, un cue IoT, une notification, et des
-# nœuds visibles selon le rôle.
+# des applications qui se débloquent, un cue IoT, une entrée de journal
+# affichée aux joueurs, et des nœuds visibles selon le rôle.
+# Les indices que le MJ peut envoyer sont dans indices/.
 
 title: Démonstration du moteur (scénario de test)
 
@@ -37,14 +38,12 @@ nodes:
     config: { label: "Boîtier d'alarme SuperSecure", answer: SuperSecure1234 }
     allow: [master]                   # seul le master peut saisir
     visible: { roles: [master] }
+    journal:                          # écrit dans le journal quand la sortie est déclenchée
+      solved: { texte: "Alarme désactivée à {heure}. Vous pouvez fouiller les bureaux.", pour: { roles: [master, ops] }, notifier: true }
 
   alarmOffCue:                        # lumières d'ambiance + arrêt de la sirène ; seul le MJ le voit
     type: IotCue
     config: { cue: alarm-off }
-
-  alarmOffMessage:
-    type: Notify
-    config: { to: [master, ops], message: "Alarme désactivée. Vous pouvez fouiller les bureaux." }
 
   # --- Étape B : la session de Maël (inactive tant que l'alarme sonne) -----------
   maelSession:
@@ -89,7 +88,6 @@ nodes:
 # C'est ici que se trouve TOUT le déroulé de la partie : [sortie, entrée].
 links:
   - [alarmPanel.solved, alarmOffCue.play]
-  - [alarmPanel.solved, alarmOffMessage.send]
   - [alarmPanel.solved, maelSession.enable]
 
   - [maelSession.solved, shell.enable]

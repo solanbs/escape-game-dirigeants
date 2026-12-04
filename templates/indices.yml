@@ -1,0 +1,22 @@
+# Gabarit d'un fichier d'indices préparés : scenarios/<scénario>/indices/<sujet>.yml
+# Format complet : docs/architecture.md, section 7.3. Exemple : scenarios/demo/indices/.
+#
+# Un fichier par sujet (alarme.yml, session.yml…), chacun contient une LISTE.
+# Le MJ voit ces indices dans son tableau de bord, peut modifier le texte et
+# les destinataires, puis les envoie. Le dossier indices/ est facultatif.
+# Le scénario est refusé au chargement si un indice est invalide.
+
+- id: sujet-1                          # unique dans tout le scénario : lettres, chiffres, - et _
+  type: indice                         # indice (défaut) ou message : choisit l'affichage côté tablette
+  pour: { roles: [master, ops] }       # destinataires proposés : { tous: true } (défaut) ou { roles: [...] }
+  notifier: true                       # proposé : aussi affiché à l'écran ; défaut : true
+  utile: { before: noeud.sortie }      # facultatif : mis en avant tant que… (after / before, comme visible)
+  data:                                # type indice : titre (facultatif) + texte
+    titre: Titre court
+    texte: Le texte de l'indice. Jamais la solution complète !
+
+- id: sujet-2
+  type: message                        # type message : de (facultatif) + texte
+  data:
+    de: Le commanditaire
+    texte: Un message qui relance l'équipe.

@@ -36,7 +36,7 @@ beforeEach(async () => {
       sessionChanged: () => connections?.sessionChanged(),
       pushViews: () => connections?.pushViews(),
       pagesChanged: () => connections?.pagesChanged(),
-      notify() {},
+      journal: (entry) => connections?.journal(entry),
       cue() {},
     },
     log: silentLog,

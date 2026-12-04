@@ -5,12 +5,14 @@
  * - Une place = une tablette connectée. Au-delà de `joueurs.max`, refus.
  * - Une connexion acceptée reçoit un jeton. Avec ce jeton, la tablette retrouve
  *   son rôle après un redémarrage, sans repasser par la limite.
+ * - Chaque tablette a un identifiant lisible et stable (« ops-2 »), qui suit son
+ *   jeton : le MJ s'en sert pour lui adresser un indice. Ce n'est pas un secret.
  */
 import { randomUUID } from 'node:crypto'
 import type { ScenarioConfig } from '../scenario-loader/index.js'
 
 export type SeatResult =
-  | { ok: true; role: string; token: string }
+  | { ok: true; role: string; token: string; tablette: string }
   | { ok: false; error: string }
 
 export type Seats = {
@@ -22,6 +24,8 @@ export type Seats = {
   leave(token: string): void
   /** Nombre de tablettes connectées par rôle. */
   connected(): Record<string, number>
+  /** Toutes les tablettes venues dans cette partie, connectées ou non, dans l'ordre d'arrivée. */
+  tablets(): { id: string; role: string; connectee: boolean }[]
 }
 
 export function createSeats(config: ScenarioConfig): Seats {
@@ -29,6 +33,8 @@ export function createSeats(config: ScenarioConfig): Seats {
   const roleOf = new Map<string, string>()
   /** jeton → nombre de connexions ouvertes avec ce jeton. */
   const openSockets = new Map<string, number>()
+  /** jeton → identifiant de la tablette (« ops-2 »). */
+  const tabletOf = new Map<string, string>()
 
   /** Nombre de tablettes connectées pour un rôle (un jeton = une tablette). */
   function countConnected(role: string): number {
@@ -50,16 +56,18 @@ export function createSeats(config: ScenarioConfig): Seats {
       if (countConnected(role) >= max) return { ok: false, error: 'nombre maximum de joueurs atteint' }
 
       const token = randomUUID()
+      const number = [...roleOf.values()].filter((r) => r === role).length + 1
       roleOf.set(token, role)
+      tabletOf.set(token, `${role}-${number}`)
       open(token)
-      return { ok: true, role, token }
+      return { ok: true, role, token, tablette: tabletOf.get(token)! }
     },
 
     resume(token) {
       const role = roleOf.get(token)
       if (!role) return { ok: false, error: 'jeton inconnu' }
       open(token)
-      return { ok: true, role, token }
+      return { ok: true, role, token, tablette: tabletOf.get(token)! }
     },
 
     leave(token) {
@@ -70,6 +78,14 @@ export function createSeats(config: ScenarioConfig): Seats {
 
     connected() {
       return Object.fromEntries(Object.keys(config.roles).map((role) => [role, countConnected(role)]))
+    },
+
+    tablets() {
+      return [...roleOf].map(([token, role]) => ({
+        id: tabletOf.get(token)!,
+        role,
+        connectee: (openSockets.get(token) ?? 0) > 0,
+      }))
     },
   }
 }

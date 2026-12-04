@@ -48,7 +48,32 @@ describe('places des tablettes', () => {
     assert.ok(first.ok)
     seats.leave(first.token) // la tablette redémarre…
     seats.login('m') // …et une autre prend la place entre-temps
-    assert.deepEqual(seats.resume(first.token), { ok: true, role: 'master', token: first.token })
+    // Champ « tablette » ajouté à l'étape 7 : la tablette garde aussi son identifiant.
+    assert.deepEqual(seats.resume(first.token), { ok: true, role: 'master', token: first.token, tablette: 'master-1' })
+  })
+
+  it('chaque tablette a un identifiant stable, numéroté par rôle', () => {
+    const seats = createSeats(config)
+    const a = seats.login('o')
+    const b = seats.login('o')
+    seats.login('m')
+    assert.ok(a.ok && b.ok)
+    assert.equal(a.tablette, 'ops-1')
+    assert.equal(b.tablette, 'ops-2')
+    seats.leave(a.token)
+    assert.deepEqual(seats.tablets(), [
+      { id: 'ops-1', role: 'ops', connectee: false },
+      { id: 'ops-2', role: 'ops', connectee: true },
+      { id: 'master-1', role: 'master', connectee: true },
+    ])
+    // Une nouvelle tablette prend la place libérée, avec un nouvel identifiant.
+    const c = seats.login('o')
+    assert.ok(c.ok)
+    assert.equal(c.tablette, 'ops-3')
+    // L'ancienne revient avec son jeton : elle retrouve son identifiant.
+    const again = seats.resume(a.token)
+    assert.ok(again.ok)
+    assert.equal(again.tablette, 'ops-1')
   })
 
   it('un jeton inconnu est refusé', () => {

@@ -146,7 +146,25 @@ rm -f "$master_log"
 contains "$(mj voir ops)" "voit : browser, cracker" || fail "bo:seeAs ne renvoie pas la vue des ops"
 ok "vues poussées (bo:force du MJ → view chez le master) et « voir comme » (bo:seeAs)"
 
-# 12. Aucune erreur dans les logs du serveur
+# 12. Le journal : l'ops qui se connecte retrouve l'annonce « Alarme désactivée » (écrite
+#     quand le MJ a forcé l'alarme, au point 11), sans la mécanique du jeu ; puis le
+#     MJ envoie un indice aux ops, et l'ops le reçoit en direct (journal:add).
+ops_log=$(mktemp)
+SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" >"$ops_log" 2>&1 &
+ops_pid=$!
+for _ in $(seq 1 15); do grep -q "📜 journal :" "$ops_log" && break; sleep 1; done
+grep -q "Alarme désactivée" "$ops_log" || fail "l'ops n'a pas retrouvé l'annonce de l'alarme dans son journal"
+grep -qE "signal|alarmPanel" "$ops_log" && fail "la mécanique du jeu (signaux) est arrivée chez un joueur"
+indice_out=$(mj indice alarme-1 role:ops)
+contains "$indice_out" "envoyé à [1-9]" || { kill "$ops_pid" 2>/dev/null; fail "le MJ n'arrive pas à envoyer un indice (bo:indice) : $indice_out"; }
+for _ in $(seq 1 10); do grep -q "journal:add indice" "$ops_log" && break; sleep 1; done
+kill "$ops_pid" 2>/dev/null || true
+grep -q "journal:add indice" "$ops_log" || fail "l'ops n'a pas reçu l'indice envoyé par le MJ"
+rm -f "$ops_log"
+contains "$(mj journal)" "mj \[MJ seul\].*indice alarme-1 → ops" || fail "l'envoi de l'indice n'est pas tracé dans le journal du MJ"
+ok "journal : annonce du scénario chez l'ops, indice du MJ reçu en direct (bo:indice → journal:add), tracé côté MJ"
+
+# 13. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi

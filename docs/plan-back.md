@@ -21,7 +21,8 @@
 | Déroulé en YAML (`scenario.yaml`), configs des nœuds vérifiées, `visible` sur les nœuds, rôles libres (étape 5) | ✅ testé, démo et red team chargés |
 | Scénario Carbona (red team) : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à écrire par l'équipe scénario |
 | Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
-| Journal et indices | ❌ étape 7 |
+| Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
+| Le temps (`Timer`, `Delay`) | ❌ étape 8 |
 
 **Commandes utiles**
 
@@ -34,7 +35,10 @@ npm run mj -w @escape/server -- etat                  # faux MJ : état du back-
 npm run mj -w @escape/server -- charger demo "Les Requins"   # ouvrir une partie (affiche le code)
 npm run mj -w @escape/server -- lancer                # lancer (aussi : pause, reprendre, terminer)
 npm run mj -w @escape/server -- forcer alarmPanel.solved   # forcer une étape (ou noeud.entree=valeur)
-npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : tous les nœuds
+npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : nœuds, indices, tablettes
+npm run mj -w @escape/server -- indice alarme-1 role:ops   # envoyer un indice préparé (ou : tous, tablette:ops-2)
+npm run mj -w @escape/server -- message "Plus que 10 minutes" tablette:ops-2   # un message écrit à la main
+npm run mj -w @escape/server -- journal               # tout le journal de la partie
 npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette (code DEMO par défaut)
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
 npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
@@ -266,26 +270,35 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 7 : le journal et les indices
+### Étape 7 : le journal et les indices ✅ faite (serveur et back-office)
 
 **But** : un journal unique (architecture.md, section 7). Le moteur y écrit tout (MJ seul), le scénario y écrit via `journal:`, le MJ y envoie des indices ; chaque joueur voit sa partie dans sa fenêtre Journal.
 
-| Où | Ce qu'on ajoute |
-|---|---|
-| `shared/` | `JournalEntry` et la forme de chaque type d'entrée (`shared/src/journal/`). |
-| `timeline` | La propriété commune `journal:` : quand une sortie listée est déclenchée, effet `journal`. Le nœud `Notify` et l'effet `notify` disparaissent. |
-| `session` | Une seule façon d'écrire une entrée (signal, statut, refus, scénario, indice) ; les entrées du moteur n'ont pas de `pour`. |
-| `persistence` | `appendJournal` à la place de `appendTrace`. |
-| `views` | `journalFor(entrées, rôle, tablette)`. |
-| `scenario-loader` | Lire `indices/*.yml` ; vérifier `journal:` et les indices (type, rôles, sorties citées dans `utile`). |
-| `backoffice` | `indice(…)` : indice préparé (éventuellement modifié) ou écrit à la main ; vérifier type et destinataires ; calculer `utile`. |
-| `connections` | `journal` à la connexion ; `journal:add` aux seules tablettes concernées (rôle ou tablette précise, retrouvée par son jeton) ; `bo:indice` arrive par le back-office (réservé au MJ). |
+```
+ joueur / MJ / IoT ──► session ──► writeJournal(entrée) ──► persistence (appendJournal)
+                                         │
+                                         ├──► connections : journal:add, seulement aux tablettes visées par `pour`
+                                         └──► backoffice  : bo:journal:add (le MJ voit tout)
+ MJ ── bo:indice ──► backoffice (forme) ──► session.sendHint (indice, contenu, rôles, tablette) ──► writeJournal
+```
 
-**Terminé quand**
-- le bon code d'alarme écrit « Alarme désactivée à … » chez le master et les ops, affiché à l'écran ; une entrée `notifier: false` n'apparaît que dans le journal ;
-- le MJ envoie un indice à tous, puis à une seule tablette : seules les bonnes tablettes le reçoivent ; un message écrit à la main arrive de la même façon ;
-- une tablette qui redémarre retrouve tout son journal ;
-- signaux, pause et refus sont dans le journal du MJ, jamais chez les joueurs.
+| Où | Ce qui a été fait |
+|---|---|
+| `shared` | `shared/src/journal/` : `JournalEntry`, `JournalVue`, `PourJournal`, la forme de chaque type (`IndiceData`, `MessageData`, `ScenarioData`, `JournalMJData`). `Welcome.tablette`, `BackofficeState.tablettes`, `TableauDeBord.indices`, `EnvoyerIndice`. |
+| `timeline` | La propriété commune `journal:` : quand une sortie listée est déclenchée (même forcée), effet `journal`. Le nœud `Notify` et l'effet `notify` ont disparu. |
+| `scenario-loader` | `journal:` vérifié (texte, rôles de `pour`, clés = sorties du nœud) ; `indices/*.yml` lus et vérifiés (forme de `data` selon le type, rôles, `utile`, id en double). |
+| `session` | `writeJournal`, seule façon d'écrire (ids `j-1`, `j-2`…, `{heure}` remplacé) : une entrée `signal` par action (avec sa trace), `refus`, `session` (statut), `scenario` ; `sendHint` (indice préparé modifiable, ou écrit à la main ; tout est vérifié) + une entrée `mj` qui trace l'envoi ; `journal()`, `journalFor(rôle, tablette)` ; indices et `utile` dans le tableau de bord. |
+| `persistence` | `appendJournal`, `journal(sessionId)`. |
+| `views` | `journalFor` et `journalEntryFor` : filtre par `pour`, retire `pour`. |
+| `connections` | Un identifiant stable par tablette (« ops-2 »), gardé avec son jeton ; `journal` à chaque connexion ; `journal:add` aux seules tablettes concernées ; `tablettes()`. |
+| `backoffice` | `bo:indice` (namespace du MJ : une tablette joueur ne peut pas l'envoyer) ; `bo:journal`, `bo:journal:add` ; `tablettes` dans `bo:etat`. |
+| scénarios | Démo : l'alarme écrit « Alarme désactivée à {heure}… » via `journal:` ; `indices/alarme.yml`, `indices/fin.yml`. Gabarits : `journal:` dans `templates/scenario.yaml`, `templates/indices.yml`. |
+| front | Back-office : `components/JournalMJ.vue` (indices préparés, message libre, journal complet). Tablettes : `network/journal.ts` → `state/journal.ts` (`entrees`, `notifications`), `connexion.tablette`. |
+| outils | Fausse tablette : affiche `journal` et `journal:add`. Faux MJ : `indice`, `message`, `journal`. Contrôle Docker : l'ops retrouve l'annonce de l'alarme, reçoit l'indice du MJ en direct, et ne voit jamais les signaux. |
+
+**Constaté** : le bon code d'alarme (ou le MJ qui la force) écrit « Alarme désactivée à … » chez le master et les ops ; un indice envoyé à une tablette n'arrive qu'à elle ; une tablette qui revient avec son jeton retrouve son journal ; signaux, refus et statut restent chez le MJ.
+
+**Reste côté front (Joao)** : la fenêtre Journal des tablettes (un template par type : `indice`, `message`, `scenario`), lue dans `state/journal.ts`, et l'affichage à l'écran des `notifications` (fermées avec `fermerNotification(id)`).
 
 ---
 

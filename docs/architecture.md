@@ -166,13 +166,13 @@ client/src/
 | Module | Responsabilité | Ce qu'il expose | Ne sait rien de… |
 |---|---|---|---|
 | **index.ts** | Créer les modules et les brancher. | — | toute logique de jeu |
-| **session** | Le point central : reçoit toutes les demandes, vérifie qu'elles sont permises (partie lancée ? en pause ?), appelle les modules dans l'ordre, écrit dans le journal, prévient les sorties. | `create`, `start`, `pause`, `resume`, `end`, `dispatch`, `page`, `viewFor` | Socket.IO, le protocole IoT, les fichiers |
+| **session** | Le point central : reçoit toutes les demandes, vérifie qu'elles sont permises (partie lancée ? en pause ?), appelle les modules dans l'ordre, écrit dans le journal (seule à le faire), vérifie et écrit les indices du MJ, prévient les sorties. | `create`, `start`, `pause`, `resume`, `end`, `dispatch`, `force`, `page`, `viewFor`, `journal`, `journalFor`, `sendHint` | Socket.IO, le protocole IoT, les fichiers |
 | **timeline** | Faire avancer le déroulé : vérifier `allow`, faire tourner les nœuds, suivre les liens, mémoriser `fired`, produire des effets. **Pur**, sans I/O. | `createEngine(scénario)` → `init`, `run` | les pages, le réseau, le stockage |
 | **views** | Construire ce que voit un rôle : sa vue, les pages, les résultats du faux Google et le journal, filtrés par `visible` et `pour`. Expliquer la visibilité d'une page (utilisé pour le tableau de bord du MJ). | `view`, `page`, `search`, `journalFor`, `explain` | le réseau, la timeline, le MJ |
 | **scenario-loader** | Lire un dossier de scénario et **tout vérifier** (section 5.7), quand le MJ le charge et au démarrage pour lister les scénarios. | `loadScenario(dossier)` | l'exécution de la partie |
-| **connections** | Les tablettes : mot de passe → rôle, places par rôle, jetons, salles, pages regardées, aller-retour des messages. | les sorties de la session : `pushViews`, `pagesChanged`, `journalAdded` | les règles du jeu |
-| **backoffice** | **Le seul module qui connaît le MJ** : son compte, son portail (`/backoffice`, namespace Socket.IO à part), ses commandes (charger un scénario, lancer, pause, fin), et plus tard ses indices, son tableau de bord et le « voir comme… » (section 8). | `attachBackoffice`, `ensureGmAccount` | le réseau des joueurs, les fichiers du scénario |
-| **persistence** | Sauvegarder les sessions et le journal. | `loadActive`, `save`, `appendJournal` | les règles du jeu |
+| **connections** | Les tablettes : mot de passe → rôle, places par rôle, jetons, salles, pages regardées, aller-retour des messages. | les sorties de la session : `pushViews`, `pagesChanged`, `journal` ; `tablettes()` (identifiant stable de chaque tablette, « ops-2 ») | les règles du jeu |
+| **backoffice** | **Le seul module qui connaît le MJ** : son compte, son portail (`/backoffice`, namespace Socket.IO à part), ses commandes (charger un scénario, lancer, pause, fin, forcer, envoyer un indice), son tableau de bord, le « voir comme… » et le journal complet (section 8). | `attachBackoffice`, `createGmAccount` ; la sortie `journal` | le réseau des joueurs, les fichiers du scénario |
+| **persistence** | Sauvegarder les sessions et le journal. | `loadActive`, `save`, `appendJournal`, `journal` | les règles du jeu |
 | **iot** | Dialoguer avec `iot-gateway` (section 11). | `IotPort` : `cue`, `onDoor`, `onCode`, `getSnapshot` | les règles du jeu |
 
 **Règles**
@@ -248,9 +248,10 @@ links:                              # [nœud.sortie, nœud.entrée]
   - [alarmPanel.solved, maelSession.enable]
 ```
 
-- Un nœud : `type`, `config` (vérifiée selon le type), `enabled`, `allow`, `visible`. Toute autre clé est refusée.
-- **À venir (étape 7)** : une clé `journal:` par nœud, l'entrée écrite dans le journal quand une sortie est déclenchée :
+- Un nœud : `type`, `config` (vérifiée selon le type), `enabled`, `allow`, `visible`, `journal`. Toute autre clé est refusée.
+- `journal:` : pour chaque sortie, l'entrée écrite dans le journal (type `scenario`) quand elle est déclenchée, par un joueur comme par le MJ :
   `journal: { solved: { texte: "Alarme désactivée à {heure}.", pour: { roles: [master, ops] }, notifier: true } }`.
+  `texte` est obligatoire ; `pour` vaut `{ tous: true }` ou `{ roles: [...] }`, absent = MJ seul ; `notifier` vaut `false` par défaut. Chaque clé doit être une sortie du nœud.
 
 ### 5.3 `pages/*.yml` et `search.yaml`
 
@@ -292,7 +293,11 @@ Les mots-clés restent sur le serveur : la tablette envoie sa saisie (`search`) 
     texte: "Les codes d'usine sont souvent publiés dans les guides de mise en service."
 ```
 
-Le MJ peut envoyer un indice préparé (et le modifier) ou en écrire un à la main.
+- Un fichier par sujet, chacun contient une **liste** ; le dossier est facultatif. Gabarit : `templates/indices.yml`.
+- `id` unique dans tout le scénario ; `type` : `indice` (défaut, `data` : `titre?`, `texte`) ou `message` (`data` : `de?`, `texte`) ; `pour` : `{ tous: true }` (défaut) ou `{ roles }` ; `notifier` : `true` par défaut ; `utile` : `after` / `before`, comme `visible`.
+- Tout est vérifié au chargement (forme de `data` selon le type, rôles, sorties citées par `utile`, id en double).
+
+Le MJ peut envoyer un indice préparé (et le modifier : texte, destinataires, notification) ou en écrire un à la main (`bo:indice`, section 9). C'est la session qui vérifie et écrit l'entrée ; un indice ne touche jamais au déroulé.
 
 ### 5.5 `config.yaml`
 
@@ -408,7 +413,7 @@ Garde-fous : une limite de signaux par action (contre les boucles), une file FIF
 
 ### Types de nœuds
 
-Existants (config et entrées / sorties de chacun : `templates/scenario.yaml`) : `PasswordLock`, `App`, `MailThread`, `AllOf`, `IotCue`, `Notify` (remplacé par `journal:`, étape 7 du plan). Prévus, au fur et à mesure des besoins : `AnyOf`, `Counter`, `Timer`, `Delay`, et les nœuds alimentés par le clavier et la porte (section 11.4).
+Existants (config et entrées / sorties de chacun : `templates/scenario.yaml`) : `PasswordLock`, `App`, `MailThread`, `AllOf`, `IotCue`. (`Notify` a été retiré à l'étape 7 : un message aux joueurs s'écrit avec `journal:`.) Prévus, au fur et à mesure des besoins : `AnyOf`, `Counter`, `Timer`, `Delay`, et les nœuds alimentés par le clavier et la porte (section 11.4).
 
 **Le temps** : le moteur n'appelle jamais `setTimeout`. Un nœud `Timer` produit un effet `schedule` ; la session programme le délai et réinjecte une action quand il expire.
 
@@ -450,15 +455,27 @@ lobby ──► running ◄──► paused
 Un seul journal par session, natif du moteur, indépendant du scénario.
 
 ```ts
+// shared/src/journal/index.ts
 type JournalEntry = {
-  id: string
+  id: string                       // 'j-1', 'j-2'… dans l'ordre de la partie
   at: number
-  type: string                     // 'signal' | 'session' | 'refus' | 'scenario' | 'indice' | 'message'…
-  data: unknown
-  pour?: { roles?: string[]; tablette?: string } | { tous: true }   // absent = MJ seul
+  type: string                     // MJ seul : 'signal' | 'refus' | 'session' | 'mj' ; joueurs : 'scenario' | 'indice' | 'message'
+  data: unknown                    // forme selon le type (IndiceData, MessageData, ScenarioData, JournalMJData)
+  pour?: { tous: true } | { roles: string[] } | { tablette: string }   // absent = MJ seul
   notifier: boolean                // affichée aussi à l'écran des destinataires
 }
+// Ce que reçoit une tablette : la même entrée, sans `pour`.
+type JournalVue = { id: string; at: number; type: 'indice' | 'message' | 'scenario'; data: unknown; notifier: boolean }
 ```
+
+| Type | Écrit par | `data` |
+|---|---|---|
+| `signal` | une action qui a fait tourner le moteur (joueur, MJ, IoT) | `{ de, commande, ok, message?, trace }` : la trace liste chaque sortie déclenchée et chaque lien suivi |
+| `refus` | une action refusée (droits, partie pas lancée…) | `{ de, commande, message }` |
+| `session` | un changement de statut | `{ statut }` |
+| `mj` | un envoi d'indice | `{ texte }` (« indice alarme-1 → tous ») |
+| `scenario` | `journal:` sur un nœud | `{ texte }` |
+| `indice`, `message` | le MJ | `{ titre?, texte }`, `{ de?, texte }` |
 
 | Source | Exemples | Destinataires |
 |---|---|---|
@@ -471,7 +488,8 @@ type JournalEntry = {
 - **Le MJ** voit tout, avec des filtres par type. Il n'est jamais cité dans `pour`.
 - `notifier: true` : l'entrée s'affiche aussi à l'écran à son arrivée. Sinon, elle est silencieuse.
 - `{heure}` dans un texte est remplacé par l'heure de l'entrée.
-- Le journal est sauvegardé avec la session et sert au débrief.
+- Chaque tablette a un **identifiant stable** (« ops-2 »), donné à sa première connexion et gardé avec son jeton ; il est dans son `welcome` et dans la liste `tablettes` du MJ. C'est ce qui permet `pour: { tablette }`.
+- Le journal est sauvegardé avec la session et sert au débrief. Une tablette qui redémarre reçoit tout son journal.
 
 ---
 
@@ -507,7 +525,8 @@ Le MJ a **son propre portail** : la page `/backoffice` du front, reliée au name
 
 - **Compte** : identifiant `mj`, mot de passe `GM_PASSWORD` du fichier `.env`, **obligatoire** : sans lui, le serveur refuse de démarrer. Il n'est jamais écrit dans les logs.
 - **Ce qu'il fait aujourd'hui** : voir les scénarios disponibles (les invalides sont listés, grisés, avec leurs erreurs, et ne peuvent pas être choisis), charger un scénario (ce qui ouvre la partie et donne le code), lancer (le scénario est revérifié à ce moment : s'il est devenu invalide, la partie n'est pas lancée), mettre en pause, reprendre, terminer, voir les places de chaque rôle se remplir (silhouettes).
-- **Plus tard** (plan-back.md) : tableau de bord complet, « voir comme… », forcer une action, indices.
+- **Tableau de bord** (étape 6) : nœuds, sorties déclenchées, pages, « voir comme… », forcer une entrée ou une sortie.
+- **Journal et indices** (étape 7) : tout le journal de la partie (filtrable : ce que voient les joueurs, ou aussi la mécanique) ; les indices préparés, mis en avant quand ils sont utiles, modifiables avant l'envoi ; un message écrit à la main ; destinataires : tous, un rôle ou une tablette.
 
 ### Rôles
 
@@ -553,13 +572,13 @@ Types dans `shared/src/protocol.ts`.
 
 | Serveur → client | Contenu | Quand |
 |---|---|---|
-| `welcome` | `{ role, ecran, token }` | après une connexion acceptée |
+| `welcome` | `{ role, ecran, token, tablette }` (`tablette` : identifiant stable, « ops-2 ») | après une connexion acceptée |
 | `partie:etat` | `{ equipe, statut, roles }` : statut de la partie et, par rôle, places (`max`) et tablettes connectées | à chaque connexion ou déconnexion d'une tablette, et à chaque changement de statut |
 | `partie:terminee` | `{ message }` | quand le MJ termine la partie (la tablette est ensuite déconnectée) |
 | `view` | `ViewState` du rôle | à la connexion, puis dès qu'elle change, **quelle qu'en soit la cause** (action d'un autre joueur, du MJ, de l'IoT, du temps) : la tablette n'a rien à demander |
 | `page:update` | `{ url, page }` : la `PageView` complète, ou `page: null` si elle n'est plus visible | quand une page regardée a changé |
-| `journal` | toutes les entrées visibles par la tablette | à la connexion |
-| `journal:add` | une nouvelle entrée visible par la tablette | à chaque nouvelle entrée |
+| `journal` | `JournalVue[]` : toutes les entrées adressées à son rôle ou à elle (jamais les signaux, refus, statut) | à chaque connexion |
+| `journal:add` | `JournalVue` : une nouvelle entrée qui la concerne | à chaque nouvelle entrée |
 
 
 **Back-office du MJ** (namespace `/backoffice`) : connexion `io('/backoffice', { auth: { identifiant, motDePasse } })` ou `{ auth: { token } }`.
@@ -570,12 +589,14 @@ Types dans `shared/src/protocol.ts`.
 | `bo:lancer`, `bo:pause`, `bo:reprendre`, `bo:terminer` | — | `{ ok, message }` |
 | `bo:force` | `{ node, input, payload? }` (une entrée, sans contrôle de droits) ou `{ node, output }` (une sortie, ses liens sont suivis) | `{ ok, message }` ; tracé dans le journal comme venant du MJ |
 | `bo:seeAs` | `{ role }` | `{ ok, vue, pages }` : exactement la vue d'une tablette de ce rôle, et les pages qu'elle peut ouvrir |
-| à venir | `indice` (étape 7) | `{ ok, message }` |
+| `bo:indice` | `{ indice, data?, pour?, notifier? }` (un indice préparé, `data` remplace champ par champ) ou `{ type, data, pour?, notifier? }` (écrit à la main) | `{ ok, message }` (« indice alarme-1 envoyé à 2 tablette(s) connectée(s) ») ; tracé (MJ seul) |
 
 | Serveur → MJ | Contenu | Quand |
 |---|---|---|
 | `bo:welcome` | `{ token }` | après une connexion acceptée |
-| `bo:etat` | `{ scenarios, partie, roles, tableau }` : `roles` = places et tablettes connectées par rôle ; `tableau` = le tableau de bord (chaque nœud avec son état, sa config, qui le voit, ses entrées et sorties ; les sorties déclenchées ; chaque page et chaque partie de page avec qui la voit : visible, à venir, disparue) | à la connexion, puis après chaque changement (partie, tablettes, état du jeu) |
+| `bo:etat` | `{ scenarios, partie, roles, tableau, tablettes }` : `roles` = places et tablettes connectées par rôle ; `tableau` = le tableau de bord (chaque nœud avec son état, sa config, qui le voit, ses entrées et sorties ; les sorties déclenchées ; chaque page et chaque partie de page avec qui la voit : visible, à venir, disparue ; les indices préparés, avec `utile`) ; `tablettes` = `{ id, role, connectee }` | à la connexion, puis après chaque changement (partie, tablettes, état du jeu) |
+| `bo:journal` | `JournalEntry[]` : tout le journal de la partie | à la connexion, et quand le MJ ouvre une partie |
+| `bo:journal:add` | `JournalEntry` | à chaque nouvelle entrée |
 
 ```ts
 type ViewState = { role: string; ecran: string; session: SessionInfo | null; nodes: NodeView[] }

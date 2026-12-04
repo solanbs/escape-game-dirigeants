@@ -2,6 +2,7 @@
  * Protocole du moteur de jeu, partagé entre le serveur et le front.
  * Uniquement des types : aucune logique ici.
  */
+import type { JournalTypeJoueur, PourJournal } from './journal/index.js'
 
 // ---------------------------------------------------------------------------
 // Rôles
@@ -67,6 +68,8 @@ export type Welcome = {
   ecran: string
   /** Jeton de reconnexion : à renvoyer dans `auth` après un redémarrage. */
   token: string
+  /** Identifiant de cette tablette (« ops-2 »), stable : le MJ l'utilise pour lui envoyer un indice. */
+  tablette: string
 }
 
 // ---------------------------------------------------------------------------
@@ -196,12 +199,33 @@ export type NoeudMJ = {
   sorties: string[]
 }
 
+/** Un indice préparé (indices/*.yml), tel que le voit le MJ. */
+export type IndiceMJ = {
+  id: string
+  type: JournalTypeJoueur
+  /** Destinataires proposés par défaut. */
+  pour: PourJournal
+  notifier: boolean
+  data: unknown
+  /** Utile maintenant ? (condition `utile` du fichier : after / before) */
+  utile: boolean
+}
+
 /** Le tableau de bord du MJ : tout le scénario et où en est la partie. */
 export type TableauDeBord = {
   /** Sorties déjà déclenchées, dans l'ordre. */
   fired: string[]
   noeuds: NoeudMJ[]
   pages: PageExpliquee[]
+  indices: IndiceMJ[]
+}
+
+/** Une tablette de la partie, pour viser une seule tablette avec un indice. */
+export type TabletteMJ = {
+  /** Identifiant stable, même après une reconnexion (ex. « ops-2 »). */
+  id: string
+  role: string
+  connectee: boolean
 }
 
 /** État complet du back-office, renvoyé au MJ après chaque changement. */
@@ -212,6 +236,23 @@ export type BackofficeState = {
   roles: Record<string, PlacesRole>
   /** Le tableau de bord (null sans partie ouverte). */
   tableau: TableauDeBord | null
+  /** Les tablettes de la partie, connectées ou non. */
+  tablettes: TabletteMJ[]
+}
+
+/**
+ * `bo:indice` : envoyer un indice préparé (`indice`, éventuellement modifié) ou
+ * une entrée écrite à la main (`type` + `data`). Le serveur répond { ok, message }.
+ */
+export type EnvoyerIndice = {
+  /** Id d'un indice de indices/*.yml ; absent = écrit à la main. */
+  indice?: string
+  type?: JournalTypeJoueur
+  /** Remplace le `data` de l'indice préparé (champ par champ). */
+  data?: Record<string, unknown>
+  /** Remplace les destinataires proposés. */
+  pour?: PourJournal
+  notifier?: boolean
 }
 
 /** `bo:force` : déclencher une entrée d'un nœud (avec une valeur), ou directement une de ses sorties. */

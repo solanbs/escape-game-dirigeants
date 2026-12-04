@@ -175,7 +175,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
           throw new Error(`${item.node} (${c.type.name}) émet une sortie non déclarée : ${output}`)
         }
         trace.push({ kind: 'output', node: item.node, output })
-        propagate(state, item.node, output, payload, queue)
+        propagate(state, item.node, output, payload, queue, effects)
       },
       effect(effect) {
         effects.push(effect)
@@ -188,10 +188,15 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     return result
   }
 
-  /** Une sortie déclenchée : elle entre dans `fired`, et les entrées branchées dessus sont mises en file. */
-  function propagate(state: EngineState, node: string, output: string, payload: unknown, queue: EngineInput[]) {
+  /**
+   * Une sortie déclenchée : elle entre dans `fired`, son entrée `journal:` éventuelle
+   * devient un effet, et les entrées branchées dessus sont mises en file.
+   */
+  function propagate(state: EngineState, node: string, output: string, payload: unknown, queue: EngineInput[], effects: Effect[]) {
     const link = `${node}.${output}`
     if (!state.fired.includes(link)) state.fired.push(link)
+    const journal = compiled.get(node)?.def.journal?.[output]
+    if (journal) effects.push({ type: 'journal', node, output, ...journal })
     for (const target of linksFrom.get(link) ?? []) {
       queue.push({ ...target, payload, from: { kind: 'link', from: link } })
     }
@@ -248,7 +253,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       const effects: Effect[] = []
       const trace: TraceEntry[] = [{ kind: 'forced', node, output, from: describeActor(from) }]
       const queue: EngineInput[] = []
-      propagate(next, node, output, undefined, queue)
+      propagate(next, node, output, undefined, queue, effects)
       drain(next, queue, effects, trace)
       return { state: next, effects, trace, result: { ok: true, message: `${node}.${output} déclenchée` } }
     },
@@ -276,10 +281,6 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       return Object.fromEntries(
         [...compiled].map(([id, c]) => [id, { inputs: [...Object.keys(c.handlers), ...BUILTIN_INPUTS], outputs: c.type.outputs }]),
       )
-    },
-
-    rolesInConfigs() {
-      return Object.fromEntries([...compiled].map(([id, c]) => [id, c.type.roles?.(c.def.config) ?? []]))
     },
 
     outputs() {

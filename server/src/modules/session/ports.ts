@@ -4,9 +4,9 @@
  * les vraies implémentations sont branchées dans index.ts, et les tests
  * en fournissent de fausses.
  */
-import type { Role, SessionInfo } from '@escape/shared'
+import type { JournalEntry, SessionInfo } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
-import type { EngineState, TraceEntry } from '../timeline/index.js'
+import type { EngineState } from '../timeline/index.js'
 
 /** Une session = ses infos publiques + l'état du moteur. */
 export type Session = SessionInfo & { state: EngineState }
@@ -19,8 +19,8 @@ export interface Outputs {
   pushViews(): void
   /** L'état a changé : recalculer les pages regardées et envoyer celles qui ont changé. */
   pagesChanged(): void
-  /** Message ponctuel (toast) pour certains rôles. */
-  notify(to: Role[], message: string): void
+  /** Une nouvelle entrée de journal : à livrer aux tablettes concernées (`pour`) et au MJ. */
+  journal(entry: JournalEntry): void
   /** Joue un cue IoT. Branché sur IotPort.cue() ; les erreurs sont gérées par l'adaptateur. */
   cue(name: CueName): void
 }
@@ -30,5 +30,8 @@ export interface SessionRepo {
   /** La session non terminée, s'il y en a une (reprise après redémarrage). */
   loadActive(): Session | null
   save(session: Session): void
-  appendTrace(sessionId: string, at: number, trace: TraceEntry[]): void
+  /** Ajoute une entrée au journal de la session. */
+  appendJournal(sessionId: string, entry: JournalEntry): void
+  /** Tout le journal d'une session, dans l'ordre. */
+  journal(sessionId: string): JournalEntry[]
 }

@@ -11,10 +11,21 @@
  *   - commandes : `bo:charger` { scenario, equipe }, `bo:lancer`, `bo:pause`,
  *     `bo:reprendre`, `bo:terminer`, `bo:force` (une entrée ou une sortie d'un nœud),
  *     avec une réponse { ok, message } ;
- *   - `bo:seeAs` { role } : ce que reçoit une tablette de ce rôle (sa vue, ses pages).
+ *   - `bo:seeAs` { role } : ce que reçoit une tablette de ce rôle (sa vue, ses pages) ;
+ *   - `bo:indice` : envoyer un indice préparé ou écrit à la main ;
+ *   - `bo:journal` (tout le journal, à la connexion) puis `bo:journal:add` (chaque entrée).
  */
 import { io } from 'socket.io-client'
-import type { BackofficeState, BackofficeWelcome, ChargerPartie, CommandResult, Forcer, VoirCommeResult } from '@escape/shared'
+import type {
+  BackofficeState,
+  BackofficeWelcome,
+  ChargerPartie,
+  CommandResult,
+  EnvoyerIndice,
+  Forcer,
+  JournalEntry,
+  VoirCommeResult,
+} from '@escape/shared'
 import { backoffice } from '@/state/backoffice'
 
 const CLE_JETON = 'escape:jeton-mj'
@@ -39,7 +50,7 @@ export function reprendreMJ(): void {
 export function deconnecterMJ(): void {
   oublier()
   socket.disconnect()
-  Object.assign(backoffice, { statut: 'deconnecte', etat: null, vueComme: null, message: '', erreur: '' })
+  Object.assign(backoffice, { statut: 'deconnecte', etat: null, vueComme: null, journal: [], message: '', erreur: '' })
 }
 
 export const chargerScenario = (scenario: string, equipe: string) =>
@@ -49,6 +60,8 @@ export const mettreEnPause = () => commande('bo:pause')
 export const reprendrePartie = () => commande('bo:reprendre')
 export const terminerPartie = () => commande('bo:terminer')
 export const forcer = (cible: Forcer) => commande('bo:force', cible)
+/** Un indice préparé (`indice`, éventuellement modifié) ou écrit à la main (`type` + `data`). */
+export const envoyerIndice = (demande: EnvoyerIndice) => commande('bo:indice', demande)
 
 /** Ce que voit une tablette de ce rôle, rangé dans `backoffice.vueComme`. */
 export function voirComme(role: string): void {
@@ -70,6 +83,15 @@ socket.on('bo:welcome', (welcome: BackofficeWelcome) => {
 
 socket.on('bo:etat', (etat: BackofficeState) => {
   backoffice.etat = etat
+})
+
+/** À la connexion, et quand le MJ ouvre une nouvelle partie : tout le journal. */
+socket.on('bo:journal', (entrees: JournalEntry[]) => {
+  backoffice.journal = entrees
+})
+
+socket.on('bo:journal:add', (entree: JournalEntry) => {
+  backoffice.journal.push(entree)
 })
 
 socket.on('connect_error', (err: Error) => {

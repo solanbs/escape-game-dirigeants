@@ -4,6 +4,7 @@
  */
 
 export * from './protocol.js'
+export * from './journal/index.js'
 export * from './templates/index.js'
 
 // ---------------------------------------------------------------------------

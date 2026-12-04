@@ -8,7 +8,7 @@
  * - un LIEN relie la sortie d'un nœud à l'entrée d'un autre ;
  * - un SCÉNARIO = des nœuds + des liens. C'est de la donnée, pas du code.
  */
-import type { CommandResult, NodeView, Role } from '@escape/shared'
+import type { CommandResult, NodeView, PourJournal, Role } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
 import type { z } from 'zod'
 
@@ -42,7 +42,8 @@ export type InputResult = CommandResult
  */
 export type Effect =
   | { type: 'cue'; name: CueName }
-  | { type: 'notify'; to: Role[]; message: string }
+  /** Une entrée de journal écrite par le scénario (clé `journal:` du nœud). */
+  | { type: 'journal'; node: string; output: string; texte: string; pour?: PourJournal; notifier: boolean }
 
 /** Une ligne du journal : chaque signal qui a circulé pendant une action. */
 export type TraceEntry =
@@ -97,8 +98,6 @@ export interface NodeType<C, S> {
    * Ne JAMAIS y mettre de solution : ces données partent vers les tablettes.
    */
   view?(state: S, config: C): unknown
-  /** Rôles cités dans la config (ex. destinataires) : vérifiés contre config.yaml au chargement. */
-  roles?(config: C): string[]
 }
 
 /** Le registre mélange des types aux configs différentes, d'où le `any`. */
@@ -120,6 +119,9 @@ export function defineNode<C, S>(type: NodeType<C, S>): NodeType<C, S> {
  */
 export type NodeVisible = { roles?: string[]; after: string[]; before: string[] }[]
 
+/** L'entrée de journal à écrire quand une sortie du nœud est déclenchée. */
+export type NodeJournal = { texte: string; pour?: PourJournal; notifier: boolean }
+
 /** Un nœud tel que déclaré dans un scénario. */
 export type NodeDef = {
   type: string
@@ -130,6 +132,8 @@ export type NodeDef = {
   allow?: Role[]
   /** Qui voit ce nœud, et quand (défaut : personne). Le MJ voit tout. */
   visible?: NodeVisible
+  /** Par sortie : l'entrée écrite dans le journal quand elle est déclenchée. */
+  journal?: Record<string, NodeJournal>
 }
 
 /** Déclare un nœud avec une config typée selon son type. */
@@ -194,8 +198,6 @@ export interface Engine {
   outputs(): Record<string, readonly string[]>
   /** Entrées (communes comprises) et sorties de chaque nœud. */
   ports(): Record<string, { inputs: string[]; outputs: readonly string[] }>
-  /** Les rôles cités dans la config de chaque nœud (ex. destinataires de Notify). */
-  rolesInConfigs(): Record<string, string[]>
 }
 
 /** Scénario refusé par le moteur : chaque problème nomme le nœud ou le lien en cause. */

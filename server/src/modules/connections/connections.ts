@@ -11,13 +11,24 @@
 import type { Logger } from 'pino'
 import type { Server, Socket } from 'socket.io'
 import { z } from 'zod'
-import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, PlacesRole, ViewState, Welcome } from '@escape/shared'
+import type {
+  CommandResult,
+  EtatPartie,
+  JournalEntry,
+  PageUpdate,
+  PageWatchResult,
+  PartieTerminee,
+  PlacesRole,
+  TabletteMJ,
+  ViewState,
+  Welcome,
+} from '@escape/shared'
 import type { SessionManager } from '../session/index.js'
 import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config'>
+  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor'>
   log: Logger
   /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
   onTabletsChanged?: () => void
@@ -31,8 +42,12 @@ export type Connections = {
   pushViews(): void
   /** L'état a changé : renvoyer aux tablettes les pages regardées qui ont changé. */
   pagesChanged(): void
+  /** Une nouvelle entrée de journal : `journal:add` aux seules tablettes qu'elle concerne. */
+  journal(entry: JournalEntry): void
   /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
   places(): Record<string, PlacesRole>
+  /** Les tablettes de la partie (identifiant, rôle, connectée ou non). */
+  tablettes(): TabletteMJ[]
 }
 
 const PageRequestSchema = z.object({ url: z.string().min(1) }).strict()
@@ -40,13 +55,13 @@ const CommandSchema = z
   .object({ node: z.string().min(1), input: z.string().min(1), payload: z.unknown().optional() })
   .strict()
 
-type SocketData = { role: string; token: string; sessionId: string }
+type SocketData = { role: string; token: string; tablette: string; sessionId: string }
 
 /**
  * Une tablette connectée : la dernière vue envoyée et les pages qu'elle regarde,
  * avec la dernière version envoyée de chacune (JSON), pour n'envoyer que ce qui change.
  */
-type Watcher = { socket: Socket; role: string; view: string; pages: Map<string, string> }
+type Watcher = { socket: Socket; role: string; tablette: string; view: string; pages: Map<string, string> }
 
 export function attachConnections(io: Server, { session, log, onTabletsChanged }: ConnectionsDeps): Connections {
   const watchers = new Map<string, Watcher>()
@@ -109,7 +124,7 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
       return next(new Error(result.error))
     }
 
-    const data: SocketData = { role: result.role, token: result.token, sessionId: seatsSession! }
+    const data: SocketData = { role: result.role, token: result.token, tablette: result.tablette, sessionId: seatsSession! }
     socket.data = data
     next()
   })
@@ -128,15 +143,17 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
 
   // 2. Connexion acceptée : salle du rôle + welcome.
   io.on('connection', (socket) => {
-    const { role, token } = socket.data as SocketData
-    const watcher: Watcher = { socket, role, view: '', pages: new Map() }
+    const { role, token, tablette } = socket.data as SocketData
+    const watcher: Watcher = { socket, role, tablette, view: '', pages: new Map() }
     watchers.set(socket.id, watcher)
 
     void socket.join(role)
-    const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token }
+    const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token, tablette }
     socket.emit('welcome', welcome)
     sendView(watcher)
-    log.info({ role, socketId: socket.id, connectes: seats?.connected() }, 'tablette connectée')
+    // Tout son journal : une tablette qui redémarre retrouve tout.
+    socket.emit('journal', session.journalFor(role, tablette))
+    log.info({ role, tablette, socketId: socket.id, connectes: seats?.connected() }, 'tablette connectée')
     broadcastEtat()
     onTabletsChanged?.()
 
@@ -201,6 +218,17 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
     sessionChanged() {
       syncSeats()
       broadcastEtat()
+    },
+
+    journal(entry) {
+      for (const { socket, role, tablette } of watchers.values()) {
+        const vue = session.journalEntryFor(entry, role, tablette)
+        if (vue) socket.emit('journal:add', vue)
+      }
+    },
+
+    tablettes() {
+      return seats?.tablets() ?? []
     },
 
     pushViews() {

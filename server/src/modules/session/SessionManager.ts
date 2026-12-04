@@ -11,9 +11,14 @@
  * Toutes les actions du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
+import { JOURNAL_TYPES_JOUEURS } from '@escape/shared'
 import type {
+  EnvoyerIndice,
   Forcer,
+  JournalEntry,
+  JournalVue,
   NodeView,
+  PourJournal,
   PageView,
   Role,
   ScenarioSummary,
@@ -22,10 +27,18 @@ import type {
   TableauDeBord,
   ViewState,
 } from '@escape/shared'
-import { ScenarioError, type ScenarioConfig } from '../scenario-loader/index.js'
+import { JOURNAL_DATA, PourSchema, rolesOf, ScenarioError, type IndiceDef, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
 import type { Effect, EngineInput, InputResult, RunResult } from '../timeline/index.js'
-import { explainCondition, explainPages, isVisible, page as pageFor, visiblePages } from '../views/index.js'
+import {
+  explainCondition,
+  explainPages,
+  isVisible,
+  journalEntryFor,
+  journalFor,
+  page as pageFor,
+  visiblePages,
+} from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
 import type { Outputs, Session, SessionRepo } from './ports.js'
 import { makeGameCode, makeSessionId } from './sessionId.js'
@@ -159,7 +172,114 @@ export class SessionManager {
         }
       }),
       pages: explainPages(pages, fired),
+      indices: this.game!.indices.map((i) => ({
+        id: i.id,
+        type: i.type,
+        pour: i.pour,
+        notifier: i.notifier,
+        data: i.data,
+        utile: i.utile.after.every((o) => fired.includes(o)) && !i.utile.before.some((o) => fired.includes(o)),
+      })),
     }
+  }
+
+  /** Les indices préparés du scénario (indices/*.yml). */
+  indices(): readonly IndiceDef[] {
+    return this.isOpen ? this.game!.indices : []
+  }
+
+  // -------------------------------------------------------------------------
+  // Le journal (un seul par partie ; docs/architecture.md, section 7)
+  // -------------------------------------------------------------------------
+
+  /** Tout le journal de la partie ouverte : ce que voit le MJ. */
+  journal(): JournalEntry[] {
+    return this.isOpen ? this.repo.journal(this.session!.id) : []
+  }
+
+  /** Le journal d'une tablette : les entrées adressées à son rôle ou à elle. */
+  journalFor(role: Role, tablette: string): JournalVue[] {
+    return journalFor(this.journal(), role, tablette)
+  }
+
+  /** Une entrée telle que la voit une tablette, ou null si elle ne la concerne pas. */
+  journalEntryFor(entry: JournalEntry, role: Role, tablette: string): JournalVue | null {
+    return journalEntryFor(entry, role, tablette)
+  }
+
+  /**
+   * La seule façon d'écrire dans le journal. Sans `pour`, l'entrée n'est vue
+   * que par le MJ (signaux, statut, refus…). `{heure}` dans un texte est
+   * remplacé par l'heure de l'entrée.
+   */
+  writeJournal(type: string, data: unknown, options: { pour?: PourJournal; notifier?: boolean } = {}): JournalEntry {
+    const s = this.session
+    if (!s) throw new GameError('Aucune partie ouverte')
+    const now = this.now()
+    const heure = `${String(now.getHours()).padStart(2, '0')}h${String(now.getMinutes()).padStart(2, '0')}`
+    const entry: JournalEntry = {
+      id: `j-${this.repo.journal(s.id).length + 1}`,
+      at: now.getTime(),
+      type,
+      data: withHour(data, heure),
+      ...(options.pour && { pour: options.pour }),
+      notifier: options.notifier ?? false,
+    }
+    this.repo.appendJournal(s.id, entry)
+    this.out.journal(entry)
+    return entry
+  }
+
+  /**
+   * Le MJ envoie un indice : préparé (`indice`, éventuellement modifié) ou écrit
+   * à la main (`type` + `data`). Tout est vérifié ici ; une note MJ seul trace l'envoi.
+   *
+   * @param tablettes identifiants des tablettes de la partie (pour `pour: { tablette }`)
+   * @returns l'entrée écrite, adressée aux joueurs
+   */
+  sendHint(request: Omit<EnvoyerIndice, 'pour'> & { pour?: unknown }, tablettes: readonly string[]): JournalEntry {
+    if (!this.isOpen) throw new GameError('Aucune partie ouverte')
+
+    let type: string
+    let data: Record<string, unknown>
+    let pour: unknown
+    let notifier: boolean
+    if (request.indice !== undefined) {
+      const def = this.game!.indices.find((i) => i.id === request.indice)
+      if (!def) throw new GameError(`Indice inconnu « ${request.indice} »`)
+      if (request.type !== undefined && request.type !== def.type) {
+        throw new GameError(`L'indice « ${def.id} » est de type ${def.type}, pas ${request.type}`)
+      }
+      type = def.type
+      data = { ...(def.data as Record<string, unknown>), ...request.data }
+      pour = request.pour ?? def.pour
+      notifier = request.notifier ?? def.notifier
+    } else {
+      if (!request.type || !request.data) throw new GameError('Choisissez un indice préparé, ou un type et un texte')
+      type = request.type
+      data = request.data
+      pour = request.pour ?? { tous: true }
+      notifier = request.notifier ?? true
+    }
+
+    if (!(JOURNAL_TYPES_JOUEURS as readonly string[]).includes(type)) throw new GameError(`Type inconnu « ${type} »`)
+    const checkedData = JOURNAL_DATA[type as keyof typeof JOURNAL_DATA].safeParse(data)
+    if (!checkedData.success) {
+      const issue = checkedData.error.issues[0]!
+      throw new GameError(`Contenu invalide : ${issue.path.join('.') || 'data'} : ${issue.message}`)
+    }
+    const checkedPour = PourSchema.safeParse(pour)
+    if (!checkedPour.success) throw new GameError('Destinataires invalides : tous, des rôles ou une tablette')
+    const roles = Object.keys(this.config!.roles)
+    const unknown = rolesOf(checkedPour.data).filter((r) => !roles.includes(r))
+    if (unknown.length > 0) throw new GameError(`Rôle inconnu « ${unknown[0]} » (rôles : ${roles.join(', ')})`)
+    if ('tablette' in checkedPour.data && !tablettes.includes(checkedPour.data.tablette)) {
+      throw new GameError(`Tablette inconnue « ${checkedPour.data.tablette} »`)
+    }
+
+    const entry = this.writeJournal(type, checkedData.data, { pour: checkedPour.data, notifier })
+    this.writeJournal('mj', { texte: `${request.indice ? `indice ${request.indice}` : type} → ${describePour(checkedPour.data)}` })
+    return entry
   }
 
   /** Exactement ce que reçoit une tablette de ce rôle : sa vue et les pages qu'elle peut ouvrir. */
@@ -230,6 +350,7 @@ export class SessionManager {
     }
     this.log = this.sessionLog(this.session)
     this.log.info({ scenario: game.scenarioId, code: this.session.code }, 'partie ouverte')
+    this.writeJournal('session', { statut: 'lobby' })
     this.commit(true)
     return this.info!
   }
@@ -274,7 +395,9 @@ export class SessionManager {
 
     // Le MJ peut agir à tout moment, les autres seulement pendant la partie.
     if (s.status !== 'running' && input.from.kind !== 'gm') {
-      return { ok: false, message: s.status === 'paused' ? 'Partie en pause' : "La partie n'a pas commencé" }
+      const message = s.status === 'paused' ? 'Partie en pause' : "La partie n'a pas commencé"
+      this.writeJournal('refus', { de: describeActor(input.from), commande: `${input.node}.${input.input}`, message })
+      return { ok: false, message }
     }
 
     let run
@@ -299,14 +422,22 @@ export class SessionManager {
     // Refusé avant même d'entrer dans le moteur (droits, nœud inconnu…).
     if (run.trace.length === 0) {
       this.log.warn({ from: who, command: what }, `refusé : ${run.result.message}`)
+      this.writeJournal('refus', { de: who, commande: what, message: run.result.message ?? 'refusé' })
       return run.result
     }
 
     this.log.info({ from: who, command: what, ok: run.result.ok }, run.result.message ?? 'action')
-    for (const entry of run.trace) this.log.debug(formatTrace(entry))
+    const trace = run.trace.map(formatTrace)
+    for (const line of trace) this.log.debug(line)
 
     s.state = run.state
-    this.repo.appendTrace(s.id, this.now().getTime(), run.trace)
+    this.writeJournal('signal', {
+      de: who,
+      commande: what,
+      ok: run.result.ok,
+      ...(run.result.message && { message: run.result.message }),
+      trace,
+    })
     for (const effect of run.effects) this.apply(effect)
     this.commit(false)
 
@@ -320,8 +451,11 @@ export class SessionManager {
       case 'cue':
         this.out.cue(effect.name)
         break
-      case 'notify':
-        this.out.notify(effect.to, effect.message)
+      case 'journal':
+        this.writeJournal('scenario', { texte: effect.texte }, {
+          ...(effect.pour && { pour: effect.pour }),
+          notifier: effect.notifier,
+        })
         break
     }
   }
@@ -338,6 +472,7 @@ export class SessionManager {
     if (to === 'ended') s.endedAt = this.now().getTime()
 
     this.log.info({ status: to }, 'changement de statut')
+    this.writeJournal('session', { statut: to })
     this.commit(true)
   }
 
@@ -355,4 +490,19 @@ export class SessionManager {
   private sessionLog(s: Session): Logger {
     return this.baseLog.child({ session: s.id, team: s.teamName })
   }
+}
+
+/** Remplace `{heure}` dans les textes d'une entrée (premier niveau de `data`). */
+function withHour(data: unknown, heure: string): unknown {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return data
+  return Object.fromEntries(
+    Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll('{heure}', heure) : v]),
+  )
+}
+
+/** « tous », « ops, master » ou « tablette ops-2 », pour le journal du MJ. */
+function describePour(pour: PourJournal): string {
+  if ('tous' in pour) return 'tous'
+  if ('roles' in pour) return pour.roles.join(', ')
+  return `tablette ${pour.tablette}`
 }

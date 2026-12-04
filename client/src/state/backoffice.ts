@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { BackofficeState, PageView, ViewState } from '@escape/shared'
+import type { BackofficeState, JournalEntry, PageView, ViewState } from '@escape/shared'
 
 /**
  * État du back-office du MJ. Rempli UNIQUEMENT par network/backoffice.ts ;
@@ -11,6 +11,8 @@ export const backoffice = reactive({
   etat: null as BackofficeState | null,
   /** Dernière réponse à « voir comme » : ce que reçoit une tablette de ce rôle. */
   vueComme: null as { role: string; vue: ViewState; pages: PageView[] } | null,
+  /** Tout le journal de la partie, y compris ce que les joueurs ne voient pas (entrées sans `pour`). */
+  journal: [] as JournalEntry[],
   /** Résultat de la dernière commande (« partie lancée »…), ou erreur de connexion. */
   message: '',
   erreur: '',

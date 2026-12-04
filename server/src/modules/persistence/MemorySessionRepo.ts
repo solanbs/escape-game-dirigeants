@@ -1,4 +1,4 @@
-import type { TraceEntry } from '../timeline/index.js'
+import type { JournalEntry } from '@escape/shared'
 import type { Session, SessionRepo } from '../session/index.js'
 
 /**
@@ -7,7 +7,7 @@ import type { Session, SessionRepo } from '../session/index.js'
  */
 export class MemorySessionRepo implements SessionRepo {
   readonly sessions = new Map<string, Session>()
-  readonly journal = new Map<string, { at: number; entry: TraceEntry }[]>()
+  readonly journals = new Map<string, JournalEntry[]>()
 
   loadActive(): Session | null {
     for (const session of this.sessions.values()) {
@@ -20,9 +20,13 @@ export class MemorySessionRepo implements SessionRepo {
     this.sessions.set(session.id, structuredClone(session))
   }
 
-  appendTrace(sessionId: string, at: number, trace: TraceEntry[]): void {
-    const list = this.journal.get(sessionId) ?? []
-    for (const entry of trace) list.push({ at, entry })
-    this.journal.set(sessionId, list)
+  appendJournal(sessionId: string, entry: JournalEntry): void {
+    const list = this.journals.get(sessionId) ?? []
+    list.push(structuredClone(entry))
+    this.journals.set(sessionId, list)
+  }
+
+  journal(sessionId: string): JournalEntry[] {
+    return structuredClone(this.journals.get(sessionId) ?? [])
   }
 }
