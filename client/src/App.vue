@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue'
 import BureauWindows from '@/components/BureauWindows.vue'
+import PasswordLock from '@/components/PasswordLock.vue'
 import FakeGoogle from '@/components/FakeGoogle.vue'
 import FakeMail from '@/components/FakeMail.vue'
 import PageAnnonce from '@/components/PageAnnonce.vue'
@@ -29,6 +30,9 @@ const page = ref<'windows' | 'google' | 'mail' | 'site'>('windows')
  * (`connexion.ecran`, voir ecrans.ts). Le front ne connaît aucun rôle.
  */
 const applis = computed(() => applisDeLEcran(connexion.ecran))
+
+/** Champs de saisie (nœuds PasswordLock) que la vue du serveur donne à cette tablette. */
+const verrous = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type === 'PasswordLock'))
 const peut = (appli: Appli) => applis.value.includes(appli)
 
 /**
@@ -109,6 +113,12 @@ onMounted(() => {
       <span aria-hidden="true">⏻</span> Quitter
     </button>
 
+    <!-- Provisoire : les champs de saisie de la vue, par-dessus le bureau.
+         Plus tard, chacun ira à sa place (boîtier d'alarme, session Windows…). -->
+    <aside v-if="page === 'windows' && verrous.length" class="verrous">
+      <PasswordLock v-for="node in verrous" :key="node.id" :node="node" />
+    </aside>
+
     <!-- Écran d'arrivée : le bureau -->
     <BureauWindows
       v-if="page === 'windows'"
@@ -150,6 +160,18 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* Provisoire : la liste des champs de saisie, à droite sous « Quitter ». */
+.verrous {
+  position: fixed;
+  z-index: 20;
+  top: 4.5rem;
+  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(22rem, calc(100% - 2rem));
+}
+
 /* Bouton « Quitter » : en haut à droite, au-dessus du bureau (z-index du bureau : 1 à 10). */
 .quitter {
   position: fixed;

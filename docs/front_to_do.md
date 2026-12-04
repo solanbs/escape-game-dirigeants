@@ -58,15 +58,16 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [x] `App.vue` choisit l'enveloppe d'après `page.template`, lu dans `state/pages`
 - [x] Page introuvable : une 404 du faux navigateur (`Page404.vue`) ; template inconnu : `PageFictive.vue`
 - [x] Faux Google : un clic sur un résultat appelle `ouvrirPage(r.url)` (`idParUrl` ne sert plus)
-- [ ] Barre d'adresse et liens dans les pages → `ouvrirPage(url)`
-- [ ] Une page qui change en direct ne clignote pas : `:key` sur les parties (`id`)
+- [x] Barre d'adresse → `ouvrirPage(url)` (`BarreNavigateur.vue`, commune à toutes les pages ; dans Google, une adresse ouvre la page, un autre texte lance une recherche)
+- [ ] Liens dans les pages → `ouvrirPage(url)` : le format des YAML n'a pas encore de lien (syntaxe à décider avec l'équipe scénario)
+- [x] Une page qui change en direct ne clignote pas : `:key` sur les parties (`id`) ; vérifié (élément conservé, position de lecture gardée)
 - [ ] Les images des pages (`photo`, `couverture`, `image`, chemins dans `scenarios/…/assets/`) : voir avec Lucas comment le serveur les sert
 - [x] **Supprimer `client/src/data/pages.ts`** (et `registry.ts`) : les pages viennent du serveur
 
 ## 4. Les actions du joueur
 
-- [ ] `network/commandes.ts` : `envoyer(node, input, payload?)` → `emit('cmd', { node, input, payload }, ack)`, ack `{ ok, message? }`
-- [ ] Afficher le résultat d'une commande (« Accès accepté », « Accès refusé »)
+- [x] `network/commandes.ts` : `envoyer(node, input, payload?)` → `emit('cmd', { node, input, payload }, ack)`, ack `{ ok, message? }`
+- [x] Afficher le résultat d'une commande (« Accès accepté », « Accès refusé ») : `components/PasswordLock.vue`, affiche le `message` du serveur
 - [ ] Tester avec la démo : le master envoie `mailDavid.send` → un post apparaît chez les ops (vérifie aussi la section 3)
 - [ ] ⏳ *Étape 6 du back* : la liste des actions possibles par rôle arrive avec la vue
 
@@ -75,7 +76,7 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [ ] `network/` : écouter `view` (`ViewState` : `role`, `ecran`, `session`, `nodes`)
 - [ ] `state/vue.ts` : la dernière vue reçue (toujours complète, jamais des différences)
 - [ ] Le bureau construit à partir de `nodes` : une icône ou une application par nœud visible (`NodeView` : `id`, `type`, `enabled`, `data`)
-- [ ] Les champs de saisie (`PasswordLock`) : code de l'alarme, session Windows de Maël…, branchés sur `cmd`
+- [ ] Les champs de saisie (`PasswordLock`) : code de l'alarme, session Windows de Maël…, branchés sur `cmd` — composant fait (`PasswordLock.vue`), provisoirement en liste sur le bureau (`App.vue`) ; reste à le mettre à sa place
 - [ ] Afficher l'écran indiqué par `ecran` (`config.yaml`)
 
 ## 6. Le journal et les indices ⏳ *étape 7 du back*
