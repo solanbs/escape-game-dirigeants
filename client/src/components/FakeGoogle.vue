@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import '@/styles/style_google.css'
 import { expressionAuHasard, rechercher } from '@/data/recherches'
+import { estUneAdresse, normaliserAdresse } from '@/data/texte'
 
 const pesquisa = ref('')
 const compteOuvert = ref(false)
@@ -12,14 +13,32 @@ const requeteLancee = ref('')
 const applicationsOuvertes = ref(false)
 
 /** `avecCourrier` : la tablette a-t-elle le courrier (écran, voir ecrans.ts) ? Sinon, pas d'accès à Gmail. */
-defineProps<{ avecCourrier: boolean }>()
+/** `ongletSite` : url de la page restée ouverte dans un autre onglet (null : aucun). */
+defineProps<{ avecCourrier: boolean; ongletSite?: string | null }>()
 
-defineEmits<{
+const emit = defineEmits<{
   close: []
   /** url de la page cliquée : App.vue la demande au serveur (page:watch). */
   openSite: [url: string]
   openMail: []
+  /** × de l'onglet de la page : on ferme cet onglet. */
+  fermerOnglet: []
 }>()
+
+/**
+ * Barre d'adresse de Google, comme dans un vrai navigateur : une adresse
+ * (« leboncoin.fr/… ») ouvre la page, un autre texte lance une recherche.
+ */
+const adresse = ref('google.fake')
+function allerA() {
+  const texte = adresse.value.trim()
+  const url = normaliserAdresse(texte)
+  adresse.value = 'google.fake'
+  if (!texte || url.startsWith('google')) return
+  if (estUneAdresse(texte)) return emit('openSite', url)
+  pesquisa.value = texte
+  lancerRecherche()
+}
 
 const lancerRecherche = () => {
   requeteLancee.value = pesquisa.value
@@ -38,10 +57,16 @@ const resultats = computed(() => rechercher(requeteLancee.value))
 <template>
   <div class="browser-window" :class="{ 'browser-window--maximized': estMaximisee }">
     <div class="browser-tabs">
-      <button class="browser-tab browser-tab--active" type="button" @click="$emit('close')">
+      <!-- Un clic sur un onglet le sélectionne ; seul son × le ferme. -->
+      <button class="browser-tab browser-tab--active" type="button">
         <span class="browser-tab__logo">G</span>
         <span>Google</span>
-        <span class="browser-tab__close" aria-hidden="true">×</span>
+        <span class="browser-tab__close" role="button" aria-label="Fermer l'onglet" @click.stop="$emit('close')">×</span>
+      </button>
+      <button v-if="ongletSite" class="browser-tab" type="button" @click="$emit('openSite', ongletSite)">
+        <span class="browser-tab__logo browser-tab__logo--site">🌐</span>
+        <span>{{ ongletSite.split('/')[0] }}</span>
+        <span class="browser-tab__close" role="button" aria-label="Fermer l'onglet" @click.stop="$emit('fermerOnglet')">×</span>
       </button>
       <button class="browser-tab__new" type="button" aria-label="Nouvel onglet">+</button>
       <div class="browser-window__controls">
@@ -55,10 +80,18 @@ const resultats = computed(() => rechercher(requeteLancee.value))
       <button type="button" aria-label="Retour">←</button>
       <button type="button" aria-label="Avancer">→</button>
       <button type="button" aria-label="Actualiser">↻</button>
-      <div class="browser-address">
-        <span>🔒</span>
-        <span>google.fake</span>
-      </div>
+      <form class="browser-address" @submit.prevent="allerA">
+        <span aria-hidden="true">🔒</span>
+        <input
+          v-model="adresse"
+          class="browser-address__saisie"
+          type="text"
+          aria-label="Adresse"
+          spellcheck="false"
+          autocomplete="off"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+      </form>
       <button type="button" aria-label="Favoris">☆</button>
       <button type="button" aria-label="Menu">⋮</button>
     </div>

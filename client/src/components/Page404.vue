@@ -4,40 +4,17 @@
  * chargement en cours, page introuvable (le serveur a répondu ok: false),
  * ou page disparue (page:update avec page: null). Lit state/pages.ts.
  */
-import { computed } from 'vue'
 import '@/styles/style_google.css'
+import BarreNavigateur from '@/components/BarreNavigateur.vue'
 import { pageOuverte } from '@/state/pages'
 
-defineEmits<{ back: [] }>()
+defineEmits<{ back: []; google: [] }>()
 
-const domaine = computed(() => pageOuverte.url.split('/')[0])
 </script>
 
 <template>
   <div class="browser-window browser-window--maximized fake-site-browser">
-    <div class="browser-tabs">
-      <button class="browser-tab" type="button" @click="$emit('back')">
-        <span class="browser-tab__logo">G</span>
-        <span>Google</span>
-        <span class="browser-tab__close" aria-hidden="true">×</span>
-      </button>
-      <button class="browser-tab browser-tab--active" type="button">
-        <span class="browser-tab__logo browser-tab__logo--site">🌐</span>
-        <span>{{ domaine }}</span>
-        <span class="browser-tab__close" aria-hidden="true">×</span>
-      </button>
-      <div class="browser-window__controls">
-        <button type="button" aria-label="Fermer" @click="$emit('back')">×</button>
-      </div>
-    </div>
-
-    <div class="browser-toolbar">
-      <button type="button" aria-label="Retour" @click="$emit('back')">←</button>
-      <div class="browser-address">
-        <span>🔒</span>
-        <span>{{ pageOuverte.url }}</span>
-      </div>
-    </div>
+    <BarreNavigateur :url="pageOuverte.url" @back="$emit('back')" @google="$emit('google')" />
 
     <main class="page-404">
       <p v-if="pageOuverte.statut === 'chargement'">Chargement…</p>

@@ -59,8 +59,19 @@ function ouvrirPage(url: string) {
   page.value = 'site'
 }
 
-/** Retour à Google depuis une page : on arrête de la regarder (page:unwatch). */
+/** Url de la page restée ouverte dans son onglet pendant qu'on est sur Google. */
+const ongletSite = ref<string | null>(null)
+
+/** Clic sur l'onglet Google : l'onglet de la page reste, on arrête de la regarder (page:unwatch). */
+function allerSurGoogle() {
+  ongletSite.value = pageOuverte.url || null
+  fermerPage()
+  page.value = 'google'
+}
+
+/** × de l'onglet de la page : l'onglet disparaît, retour à Google. */
 function retourGoogle() {
+  ongletSite.value = null
   fermerPage()
   page.value = 'google'
 }
@@ -109,7 +120,9 @@ onMounted(() => {
     <FakeGoogle
       v-else-if="page === 'google'"
       :avec-courrier="peut('courrier')"
+      :onglet-site="ongletSite"
       @close="page = 'windows'"
+      @fermer-onglet="ongletSite = null"
       @open-mail="page = 'mail'"
       @open-site="ouvrirPage"
     />
@@ -128,10 +141,11 @@ onMounted(() => {
       :key="pageOuverte.page.url"
       :page="pageOuverte.page"
       @back="retourGoogle"
+      @google="allerSurGoogle"
     />
 
     <!-- Chargement, page introuvable (ok: false) ou disparue (page: null) -->
-    <Page404 v-else @back="retourGoogle" />
+    <Page404 v-else @back="retourGoogle" @google="allerSurGoogle" />
   </div>
 </template>
 
