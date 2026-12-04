@@ -18,7 +18,7 @@
 5. **Une tablette rejoint la partie avec son code et le mot de passe d'un rôle** (`config.yaml` du scénario chargé), puis garde un jeton de reconnexion. Elle peut se connecter dès l'ouverture, mais n'agit qu'une fois la partie lancée par le MJ.
 6. **La visibilité s'écrit avec une seule clé, `visible`** (`roles`, `after`, `before`), sur une page, une partie de page ou un nœud.
 7. **Un journal unique**, natif du moteur : tout y est écrit, chacun n'en voit que ce qui lui est adressé.
-8. **Le back est découpé en modules autour d'un point central, la session.** Aucun module ne parle directement à un autre.
+8. **Le back est découpé en modules autour d'un point central, la session.** Aucun module ne parle directement à un autre. (Vérifié par `server/test/architecture.test.ts` : imports entre modules par `index.ts` seulement, timeline pure.)
 9. **Le serveur fait autorité** : les tablettes envoient des commandes, le serveur vérifie tout et renvoie l'état. Aucune solution ni aucun contenu de jeu n'est dans le code du front.
 
 ---

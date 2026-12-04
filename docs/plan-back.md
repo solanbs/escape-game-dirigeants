@@ -50,7 +50,7 @@ npm run tablette -w @escape/server -- ops123 --search "le linkedin de david"    
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12). Les comptes du MJ (jetons du back-office) restent en mémoire : après un redémarrage, le MJ se reconnecte avec son mot de passe.
+**Encore provisoire dans le code** : les valeurs IoT temporaires de `index.ts` (étape 10). Les comptes du MJ (jetons du back-office) restent en mémoire : après un redémarrage, le MJ se reconnecte avec son mot de passe.
 
 ---
 
@@ -402,12 +402,12 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 12 : finitions
+### Étape 12 : finitions *(en partie faite ; la fin attend les étapes 10 et le vrai scénario)*
 
 **But** : plus rien de provisoire dans le back.
 
-- Retirer les anciens types de `shared/src/index.ts` (`AnswerRequest`, `PUZZLE_SOLVED`…), une fois le front branché sur le nouveau protocole.
-- Vérifier automatiquement les règles d'import entre modules (dependency-cruiser ou ESLint).
-- Relire [architecture.md](./architecture.md) et ce plan pour qu'ils décrivent exactement le code.
+- ✅ Anciens types retirés de `shared/src/index.ts` (`Team`, `AnswerRequest`, `SOCKET_EVENTS`, `PUZZLE_SOLVED`…) : plus personne ne les utilisait.
+- ✅ Règles vérifiées automatiquement, sans dépendance de plus (`server/test/architecture.test.ts`, lancé par `npm test`) : un module n'en importe un autre que par son `index.ts` ; la timeline est pure (ni entrée/sortie, ni minuteur, ni `Date`, ni autre module) ; pas de `console.log` dans `server/src` ; le serveur n'importe rien du front ni du gateway.
+- Relire [architecture.md](./architecture.md) et ce plan pour qu'ils décrivent exactement le code : fait au fil des étapes 7 à 11, à refaire après l'étape 10.
 
 **Terminé quand** : le back fait tourner le vrai scénario Carbona Racing Team de bout en bout, avec les tablettes, le MJ et le matériel.
