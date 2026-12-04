@@ -175,11 +175,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
           throw new Error(`${item.node} (${c.type.name}) émet une sortie non déclarée : ${output}`)
         }
         trace.push({ kind: 'output', node: item.node, output })
-        const link = `${item.node}.${output}`
-        if (!state.fired.includes(link)) state.fired.push(link)
-        for (const target of linksFrom.get(link) ?? []) {
-          queue.push({ ...target, payload, from: { kind: 'link', from: link } })
-        }
+        propagate(state, item.node, output, payload, queue)
       },
       effect(effect) {
         effects.push(effect)
@@ -190,6 +186,26 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     const result = handler?.(ctx, item.payload)
     rt.data = ctx.state
     return result
+  }
+
+  /** Une sortie déclenchée : elle entre dans `fired`, et les entrées branchées dessus sont mises en file. */
+  function propagate(state: EngineState, node: string, output: string, payload: unknown, queue: EngineInput[]) {
+    const link = `${node}.${output}`
+    if (!state.fired.includes(link)) state.fired.push(link)
+    for (const target of linksFrom.get(link) ?? []) {
+      queue.push({ ...target, payload, from: { kind: 'link', from: link } })
+    }
+  }
+
+  /** Suit les liens jusqu'à ce que plus rien ne bouge (FIFO). */
+  function drain(state: EngineState, queue: EngineInput[], effects: Effect[], trace: TraceEntry[]) {
+    let signals = 1
+    while (queue.length > 0) {
+      if (++signals > MAX_SIGNALS) {
+        throw new Error(`Plus de ${MAX_SIGNALS} signaux pour une seule action : boucle dans les liens ?`)
+      }
+      deliver(state, queue.shift()!, queue, effects, trace)
+    }
   }
 
   return {
@@ -216,16 +232,25 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       // L'entrée initiale : sa réponse est renvoyée à l'émetteur.
       const result = deliver(next, input, queue, effects, trace) ?? { ok: true }
 
-      // Puis on suit les liens jusqu'à ce que plus rien ne bouge (FIFO).
-      let signals = 1
-      while (queue.length > 0) {
-        if (++signals > MAX_SIGNALS) {
-          throw new Error(`Plus de ${MAX_SIGNALS} signaux pour une seule action : boucle dans les liens ?`)
-        }
-        deliver(next, queue.shift()!, queue, effects, trace)
+      // Puis on suit les liens jusqu'à ce que plus rien ne bouge.
+      drain(next, queue, effects, trace)
+      return { state: next, effects, trace, result }
+    },
+
+    fire(state, node, output, from): RunResult {
+      const c = compiled.get(node)
+      if (!c) return { state, effects: [], trace: [], result: { ok: false, message: `Nœud inconnu : ${node}` } }
+      if (!c.type.outputs.includes(output)) {
+        return { state, effects: [], trace: [], result: { ok: false, message: `${node} n'a pas de sortie « ${output} »` } }
       }
 
-      return { state: next, effects, trace, result }
+      const next = structuredClone(state)
+      const effects: Effect[] = []
+      const trace: TraceEntry[] = [{ kind: 'forced', node, output, from: describeActor(from) }]
+      const queue: EngineInput[] = []
+      propagate(next, node, output, undefined, queue)
+      drain(next, queue, effects, trace)
+      return { state: next, effects, trace, result: { ok: true, message: `${node}.${output} déclenchée` } }
     },
 
     view(state, canSee): NodeView[] {
@@ -245,6 +270,12 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
         if (rt) views.push({ id, type: c.type.name, enabled: rt.enabled, data: rt.data })
       }
       return views
+    },
+
+    ports() {
+      return Object.fromEntries(
+        [...compiled].map(([id, c]) => [id, { inputs: [...Object.keys(c.handlers), ...BUILTIN_INPUTS], outputs: c.type.outputs }]),
+      )
     },
 
     rolesInConfigs() {
@@ -283,5 +314,6 @@ export function describeActor(actor: Actor): string {
 /** Ligne lisible pour les logs : 'master(tab-1) → alarmPanel.submit' ou 'alarmPanel.solved ⚡'. */
 export function formatTrace(entry: TraceEntry): string {
   if (entry.kind === 'output') return `${entry.node}.${entry.output} ⚡`
+  if (entry.kind === 'forced') return `${entry.from} ⇒ ${entry.node}.${entry.output} ⚡ (forcée)`
   return `${entry.from} → ${entry.node}.${entry.input}`
 }

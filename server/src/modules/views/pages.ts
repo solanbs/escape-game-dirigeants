@@ -23,6 +23,11 @@ export function page(pages: readonly PageDef[], role: string, url: string, fired
   }
 }
 
+/** Toutes les pages que ce rôle peut ouvrir en ce moment, filtrées comme `page`. */
+export function visiblePages(pages: readonly PageDef[], role: string, fired: readonly string[]): PageView[] {
+  return pages.flatMap((def) => page(pages, role, def.url, fired) ?? [])
+}
+
 /**
  * Parcourt le contenu à toutes les profondeurs : retire chaque partie dont la
  * condition `visible` est fausse, puis la clé `visible` elle-même.

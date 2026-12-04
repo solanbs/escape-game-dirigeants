@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'vitest'
 import type { PageDef } from '../src/modules/scenario-loader/index.js'
-import { isVisible, page } from '../src/modules/views/index.js'
+import { explainCondition, explainPages, isVisible, page, visiblePages } from '../src/modules/views/index.js'
 
 const rule = (r: Partial<{ roles: string[]; after: string[]; before: string[] }>) => ({ after: [], before: [], ...r })
 
@@ -93,5 +93,39 @@ describe('page', () => {
     assert.equal(page(pages, 'ops', 'intranet.fr/note', []), null)
     assert.equal(page(pages, 'ops', 'nexiste.pas', []), null)
     assert.ok(page(pages, 'master', 'intranet.fr/note', []))
+  })
+})
+
+describe('explications pour le MJ', () => {
+  it('chaque règle : visible, à venir ou disparue', () => {
+    const c = [rule({ roles: ['master'] }), rule({ roles: ['ops'], after: ['mail.sent'] }), rule({ roles: ['ops'], before: ['x.done'] })]
+    assert.deepEqual(explainCondition(c, ['x.done']).map((r) => r.etat), ['visible', 'a-venir', 'disparu'])
+    assert.deepEqual(explainCondition(c, ['mail.sent']).map((r) => r.etat), ['visible', 'visible', 'visible'])
+  })
+
+  it('une page et ses parties conditionnelles, avec leur chemin et les rôles hérités', () => {
+    const pages = [
+      {
+        url: 'linkedin.com/in/david',
+        template: 'Linkedin',
+        visible: [rule({ roles: ['master', 'ops'] })],
+        file: 'l.yml',
+        data: { activite: [{ id: 'p1' }, { id: 'p3', visible: [rule({ after: ['mail.sent'] })] }] },
+      },
+    ]
+    const [avant] = explainPages(pages, [])
+    assert.equal(avant?.regles[0]?.etat, 'visible')
+    assert.deepEqual(avant?.parties, [
+      { chemin: 'data.activite[1]', id: 'p3', regles: [{ roles: ['master', 'ops'], after: ['mail.sent'], before: [], etat: 'a-venir' }] },
+    ])
+    assert.equal(explainPages(pages, ['mail.sent'])[0]?.parties[0]?.regles[0]?.etat, 'visible')
+  })
+
+  it('visiblePages : seulement les pages que ce rôle peut ouvrir, filtrées', () => {
+    const pages = [
+      { url: 'a.fr', template: 'Site', visible: [rule({ roles: ['ops'] })], file: 'a.yml', data: { x: 1, s: { visible: [rule({ after: ['m.sent'] })] } } },
+      { url: 'b.fr', template: 'Site', visible: [rule({ roles: ['master'] })], file: 'b.yml', data: {} },
+    ]
+    assert.deepEqual(visiblePages(pages, 'ops', []), [{ url: 'a.fr', template: 'Site', data: { x: 1 } }])
   })
 })

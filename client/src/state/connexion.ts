@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { EtatPartie } from '@escape/shared'
+import type { EtatPartie, ViewState } from '@escape/shared'
 
 /**
  * État de la connexion de cette tablette.
@@ -27,4 +27,10 @@ export const connexion = reactive({
   erreur: '',
   /** État de la partie (statut, places par rôle) : sert à la salle d'attente. */
   partie: null as EtatPartie | null,
+  /**
+   * Ce que voit la tablette, poussé par le serveur : son écran et les nœuds de son
+   * rôle (`nodes` : applications, champs de saisie…, avec leur `id` à utiliser
+   * pour envoyer une commande `cmd`). Null avant la première vue.
+   */
+  vue: null as ViewState | null,
 })

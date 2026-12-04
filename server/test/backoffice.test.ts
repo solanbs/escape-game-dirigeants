@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { Server } from 'socket.io'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { BackofficeState, BackofficeWelcome, CommandResult, Welcome } from '@escape/shared'
+import type { BackofficeState, BackofficeWelcome, CommandResult, VoirCommeResult, Welcome } from '@escape/shared'
 import { attachBackoffice, createGmAccount, GmAccountError, type Backoffice } from '../src/modules/backoffice/index.js'
 import { attachConnections, type Connections } from '../src/modules/connections/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
@@ -145,6 +145,32 @@ describe('back-office', () => {
     assert.equal(result.ok, false)
     assert.match(result.message!, /config\.yaml/)
     assert.equal((await send(socket, 'bo:charger', { scenario: 'x' })).ok, false)
+  })
+
+  it('tableau de bord, forcer une étape, voir comme un rôle', async () => {
+    const { socket } = await mj({ identifiant: 'mj', motDePasse: 'secret-mj' })
+    const ouverte = new Promise<BackofficeState>((resolve) => socket.once('bo:etat', resolve))
+    await send(socket, 'bo:charger', { scenario: 'demo', equipe: 'A' })
+    const etat = await ouverte
+    assert.ok(etat.tableau?.noeuds.some((n) => n.id === 'alarmPanel'))
+    assert.deepEqual(etat.tableau?.fired, [])
+    await send(socket, 'bo:lancer')
+
+    const apres = new Promise<BackofficeState>((resolve) => socket.once('bo:etat', resolve))
+    assert.deepEqual(await send(socket, 'bo:force', { node: 'alarmPanel', output: 'solved' }), {
+      ok: true,
+      message: 'alarmPanel.solved déclenchée',
+    })
+    assert.ok((await apres).tableau?.fired.includes('alarmPanel.solved'))
+    assert.equal((await send(socket, 'bo:force', { node: 'alarmPanel', output: 'ouvert' })).ok, false)
+    assert.equal((await send(socket, 'bo:force', { node: 'alarmPanel' })).ok, false)
+
+    const voir = (role: string) => new Promise<VoirCommeResult>((resolve) => socket.emit('bo:seeAs', { role }, resolve))
+    const master = await voir('master')
+    assert.ok(master.ok && master.vue.nodes.some((n) => n.id === 'maelSession'))
+    const ops = await voir('ops')
+    assert.ok(ops.ok && !ops.vue.nodes.some((n) => n.id === 'maelSession'))
+    assert.deepEqual(await voir('hacker'), { ok: false, message: 'Rôle inconnu « hacker » (rôles : master, ops)' })
   })
 
   it('une tablette joueur ne peut pas se connecter au back-office avec un mot de passe de rôle', async () => {

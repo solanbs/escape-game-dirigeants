@@ -48,6 +48,8 @@ export type Effect =
 export type TraceEntry =
   | { kind: 'input'; node: string; input: string; from: string; payload?: unknown }
   | { kind: 'output'; node: string; output: string }
+  /** Une sortie déclenchée directement par le MJ (bo:force), sans passer par le nœud. */
+  | { kind: 'forced'; node: string; output: string; from: string }
 
 // ---------------------------------------------------------------------------
 // Types de nœuds
@@ -176,6 +178,12 @@ export interface Engine {
   /** Fonction pure : ne modifie pas `state`, n'a aucun effet de bord. */
   run(state: EngineState, input: EngineInput): RunResult
   /**
+   * Déclenche directement la sortie `node.output` (le MJ force une étape) : elle
+   * entre dans `fired` et les liens branchés dessus sont suivis. Le nœud lui-même
+   * ne change pas d'état. Fonction pure, comme `run`.
+   */
+  fire(state: EngineState, node: string, output: string, from: Actor): RunResult
+  /**
    * Ce que voient les joueurs : les nœuds actifs, qui ont une vue, et que
    * `canSee` laisse passer (la session y évalue `visible`).
    */
@@ -184,6 +192,8 @@ export interface Engine {
   gmView(state: EngineState): NodeView[]
   /** Les sorties déclarées par chaque nœud : sert à vérifier les `after` / `before` au démarrage. */
   outputs(): Record<string, readonly string[]>
+  /** Entrées (communes comprises) et sorties de chaque nœud. */
+  ports(): Record<string, { inputs: string[]; outputs: readonly string[] }>
   /** Les rôles cités dans la config de chaque nœud (ex. destinataires de Notify). */
   rolesInConfigs(): Record<string, string[]>
 }

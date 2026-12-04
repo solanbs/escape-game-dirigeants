@@ -119,10 +119,17 @@ export type PageWatchResult = { ok: true; page: PageView } | { ok: false }
  */
 export type PageUpdate = { url: string; page: PageView | null }
 
-/** État complet envoyé à un client, déjà filtré pour son rôle. */
+/**
+ * `view` : tout ce qu'une tablette voit de la partie, déjà filtré pour son rôle.
+ * Envoyée à la connexion, puis chaque fois qu'elle change, quelle qu'en soit la
+ * cause (action d'un joueur, du MJ, de l'IoT, du temps).
+ */
 export type ViewState = {
   role: Role
+  /** Écran de ce rôle (config.yaml), ex. « bureau ». */
+  ecran: string
   session: SessionInfo | null
+  /** Les nœuds actifs que ce rôle voit (champs de saisie, applications…). */
   nodes: NodeView[]
 }
 
@@ -146,13 +153,75 @@ export type ScenarioSummary = {
   erreurs: string[]
 }
 
+/**
+ * Une règle `visible`, expliquée pour le tableau de bord du MJ.
+ * `etat` : « visible » (ses conditions sont remplies), « a-venir » (il manque
+ * une sortie de `after`), « disparu » (une sortie de `before` a été déclenchée).
+ */
+export type RegleExpliquee = {
+  roles: string[]
+  after: string[]
+  before: string[]
+  etat: 'visible' | 'a-venir' | 'disparu'
+}
+
+/** Une partie de page qui a sa propre condition `visible`. */
+export type PartieExpliquee = {
+  /** Où elle est dans la page, ex. « data.activite[2] ». */
+  chemin: string
+  id?: string
+  regles: RegleExpliquee[]
+}
+
+/** Une page, avec qui la voit et sous quelle condition. */
+export type PageExpliquee = {
+  url: string
+  template: string
+  regles: RegleExpliquee[]
+  parties: PartieExpliquee[]
+}
+
+/** Un nœud tel que le voit le MJ : tout, y compris sa config (réponses comprises). */
+export type NoeudMJ = {
+  id: string
+  type: string
+  enabled: boolean
+  /** État interne du nœud (ex. { solved, attempts }). */
+  etat: unknown
+  config: unknown
+  allow: string[]
+  visibilite: RegleExpliquee[]
+  /** Entrées et sorties, pour `bo:force`. */
+  entrees: string[]
+  sorties: string[]
+}
+
+/** Le tableau de bord du MJ : tout le scénario et où en est la partie. */
+export type TableauDeBord = {
+  /** Sorties déjà déclenchées, dans l'ordre. */
+  fired: string[]
+  noeuds: NoeudMJ[]
+  pages: PageExpliquee[]
+}
+
 /** État complet du back-office, renvoyé au MJ après chaque changement. */
 export type BackofficeState = {
   scenarios: ScenarioSummary[]
   partie: SessionInfo | null
   /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
   roles: Record<string, PlacesRole>
+  /** Le tableau de bord (null sans partie ouverte). */
+  tableau: TableauDeBord | null
 }
+
+/** `bo:force` : déclencher une entrée d'un nœud (avec une valeur), ou directement une de ses sorties. */
+export type Forcer = { node: string; input: string; payload?: unknown } | { node: string; output: string }
+
+/** `bo:seeAs` : ce que reçoit exactement une tablette de ce rôle. */
+export type VoirComme = { role: string }
+
+/** Réponse à `bo:seeAs` : la vue du rôle et les pages qu'il peut ouvrir. */
+export type VoirCommeResult = { ok: true; vue: ViewState; pages: PageView[] } | { ok: false; message: string }
 
 /** `bo:charger` : charger un scénario et ouvrir une partie. */
 export type ChargerPartie = { scenario: string; equipe: string }

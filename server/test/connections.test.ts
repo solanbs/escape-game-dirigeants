@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { Server } from 'socket.io'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, Welcome } from '@escape/shared'
+import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, ViewState, Welcome } from '@escape/shared'
 import { attachConnections, type Connections } from '../src/modules/connections/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
 import { SessionManager } from '../src/modules/session/index.js'
@@ -34,7 +34,7 @@ beforeEach(async () => {
     repo: new MemorySessionRepo(),
     outputs: {
       sessionChanged: () => connections?.sessionChanged(),
-      pushViews() {},
+      pushViews: () => connections?.pushViews(),
       pagesChanged: () => connections?.pagesChanged(),
       notify() {},
       cue() {},
@@ -58,13 +58,18 @@ function openGame(start = true) {
   if (start) session.start()
 }
 
-/** Connecte une tablette ; renvoie le welcome reçu, ou le message de refus. */
-function tablet(auth: object): Promise<{ welcome?: Welcome; refused?: string; socket: Socket }> {
+/**
+ * Connecte une tablette ; renvoie le welcome reçu, ou le message de refus.
+ * `views` : toutes les vues reçues, dans l'ordre (écoutées dès l'ouverture du socket).
+ */
+function tablet(auth: object): Promise<{ welcome?: Welcome; refused?: string; socket: Socket; views: ViewState[] }> {
   const socket = connect(url, { auth, reconnection: false, forceNew: true })
   clients.push(socket)
+  const views: ViewState[] = []
+  socket.on('view', (view: ViewState) => views.push(view))
   return new Promise((resolve) => {
-    socket.on('welcome', (welcome: Welcome) => resolve({ welcome, socket }))
-    socket.on('connect_error', (err) => resolve({ refused: err.message, socket }))
+    socket.on('welcome', (welcome: Welcome) => resolve({ welcome, socket, views }))
+    socket.on('connect_error', (err) => resolve({ refused: err.message, socket, views }))
   })
 }
 
@@ -291,5 +296,55 @@ describe('cmd et page:update : une page qui change en direct', () => {
     const quittee = nextUpdate(ops.socket, 200)
     await command(master.socket, { node: 'mailDavid', input: 'send' })
     assert.equal(await quittee, null)
+  })
+})
+
+/** Attend que la tablette ait reçu `count` vues (ou renvoie ce qu'elle a après `ms`). */
+async function views(t: { views: ViewState[] }, count: number, ms = 1000): Promise<ViewState[]> {
+  for (let waited = 0; t.views.length < count && waited < ms; waited += 10) await wait(10)
+  return t.views
+}
+const nodeIds = (view: ViewState | undefined) => view?.nodes.map((n) => n.id) ?? []
+
+describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
+  it('à la connexion, chaque rôle reçoit sa vue et son écran', async () => {
+    openGame()
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const [vueMaster] = await views(master, 1)
+    const [vueOps] = await views(ops, 1)
+    assert.equal(vueMaster?.ecran, 'bureau')
+    assert.deepEqual(nodeIds(vueMaster), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
+    assert.deepEqual(nodeIds(vueOps), ['browser', 'cracker'])
+    assert.ok(!JSON.stringify(vueMaster).includes('SuperSecure1234'), 'jamais de solution dans une vue')
+  })
+
+  it('en salle d’attente, la vue est vide ; au lancement, elle arrive sans rien demander', async () => {
+    openGame(false)
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    assert.deepEqual(nodeIds((await views(ops, 1))[0]), [])
+    session.start()
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker'])
+  })
+
+  it('l’action d’un AUTRE joueur met à jour la vue, seulement chez ceux pour qui elle change', async () => {
+    openGame()
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    await views(master, 1)
+    await views(ops, 1)
+
+    await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' })
+    assert.ok(nodeIds((await views(master, 2))[1]).includes('maelSession'))
+    await wait(100)
+    assert.equal(ops.views.length, 1, 'la vue des ops n’a pas changé : rien n’est envoyé')
+  })
+
+  it('le MJ fait avancer la partie : la vue arrive sans aucune action du joueur', async () => {
+    openGame()
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    await views(master, 1)
+    session.force({ node: 'alarmPanel', output: 'solved' })
+    assert.ok(nodeIds((await views(master, 2))[1]).includes('maelSession'))
   })
 })

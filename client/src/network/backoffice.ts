@@ -9,10 +9,12 @@
  *   - connexion : `{ identifiant, motDePasse }` ou `{ token }` ;
  *   - le serveur envoie `bo:welcome` { token } puis `bo:etat` après chaque changement ;
  *   - commandes : `bo:charger` { scenario, equipe }, `bo:lancer`, `bo:pause`,
- *     `bo:reprendre`, `bo:terminer`, avec une réponse { ok, message }.
+ *     `bo:reprendre`, `bo:terminer`, `bo:force` (une entrée ou une sortie d'un nœud),
+ *     avec une réponse { ok, message } ;
+ *   - `bo:seeAs` { role } : ce que reçoit une tablette de ce rôle (sa vue, ses pages).
  */
 import { io } from 'socket.io-client'
-import type { BackofficeState, BackofficeWelcome, ChargerPartie, CommandResult } from '@escape/shared'
+import type { BackofficeState, BackofficeWelcome, ChargerPartie, CommandResult, Forcer, VoirCommeResult } from '@escape/shared'
 import { backoffice } from '@/state/backoffice'
 
 const CLE_JETON = 'escape:jeton-mj'
@@ -37,7 +39,7 @@ export function reprendreMJ(): void {
 export function deconnecterMJ(): void {
   oublier()
   socket.disconnect()
-  Object.assign(backoffice, { statut: 'deconnecte', etat: null, message: '', erreur: '' })
+  Object.assign(backoffice, { statut: 'deconnecte', etat: null, vueComme: null, message: '', erreur: '' })
 }
 
 export const chargerScenario = (scenario: string, equipe: string) =>
@@ -46,6 +48,15 @@ export const lancerPartie = () => commande('bo:lancer')
 export const mettreEnPause = () => commande('bo:pause')
 export const reprendrePartie = () => commande('bo:reprendre')
 export const terminerPartie = () => commande('bo:terminer')
+export const forcer = (cible: Forcer) => commande('bo:force', cible)
+
+/** Ce que voit une tablette de ce rôle, rangé dans `backoffice.vueComme`. */
+export function voirComme(role: string): void {
+  socket.emit('bo:seeAs', { role }, (result: VoirCommeResult) => {
+    if (result.ok) backoffice.vueComme = { role, vue: result.vue, pages: result.pages }
+    else backoffice.message = `❌ ${result.message}`
+  })
+}
 
 // ---------------------------------------------------------------------------
 // Les réponses du serveur → l'état

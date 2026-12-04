@@ -556,7 +556,7 @@ Types dans `shared/src/protocol.ts`.
 | `welcome` | `{ role, ecran, token }` | après une connexion acceptée |
 | `partie:etat` | `{ equipe, statut, roles }` : statut de la partie et, par rôle, places (`max`) et tablettes connectées | à chaque connexion ou déconnexion d'une tablette, et à chaque changement de statut |
 | `partie:terminee` | `{ message }` | quand le MJ termine la partie (la tablette est ensuite déconnectée) |
-| `view` | `ViewState` du rôle | à la connexion, puis à chaque changement |
+| `view` | `ViewState` du rôle | à la connexion, puis dès qu'elle change, **quelle qu'en soit la cause** (action d'un autre joueur, du MJ, de l'IoT, du temps) : la tablette n'a rien à demander |
 | `page:update` | `{ url, page }` : la `PageView` complète, ou `page: null` si elle n'est plus visible | quand une page regardée a changé |
 | `journal` | toutes les entrées visibles par la tablette | à la connexion |
 | `journal:add` | une nouvelle entrée visible par la tablette | à chaque nouvelle entrée |
@@ -568,12 +568,14 @@ Types dans `shared/src/protocol.ts`.
 |---|---|---|
 | `bo:charger` | `{ scenario, equipe }` | `{ ok, message }` (« partie ouverte, code K7QX ») |
 | `bo:lancer`, `bo:pause`, `bo:reprendre`, `bo:terminer` | — | `{ ok, message }` |
-| à venir | `force`, `seeAs`, `indice` | `{ ok, message }` |
+| `bo:force` | `{ node, input, payload? }` (une entrée, sans contrôle de droits) ou `{ node, output }` (une sortie, ses liens sont suivis) | `{ ok, message }` ; tracé dans le journal comme venant du MJ |
+| `bo:seeAs` | `{ role }` | `{ ok, vue, pages }` : exactement la vue d'une tablette de ce rôle, et les pages qu'elle peut ouvrir |
+| à venir | `indice` (étape 7) | `{ ok, message }` |
 
 | Serveur → MJ | Contenu | Quand |
 |---|---|---|
 | `bo:welcome` | `{ token }` | après une connexion acceptée |
-| `bo:etat` | `{ scenarios, partie, roles }` (`roles` : places et tablettes connectées par rôle) | à la connexion, puis après chaque changement (partie, tablettes) |
+| `bo:etat` | `{ scenarios, partie, roles, tableau }` : `roles` = places et tablettes connectées par rôle ; `tableau` = le tableau de bord (chaque nœud avec son état, sa config, qui le voit, ses entrées et sorties ; les sorties déclenchées ; chaque page et chaque partie de page avec qui la voit : visible, à venir, disparue) | à la connexion, puis après chaque changement (partie, tablettes, état du jeu) |
 
 ```ts
 type ViewState = { role: string; ecran: string; session: SessionInfo | null; nodes: NodeView[] }
@@ -583,7 +585,7 @@ type PageView  = { url: string; template: string; onglet?: { icone?: string }; d
 
 - **Toujours l'état complet** (vue, page), jamais des différences : une tablette qui redémarre retrouve tout. Le journal fait exception : on ne fait qu'y ajouter, donc il est envoyé en entier à la connexion puis entrée par entrée.
 - **Ouvrir une page renvoie son contenu actuel** : pas de fenêtre de course entre « je lis » et « je m'abonne ».
-- **Après chaque action**, le serveur recalcule les vues et les pages regardées, et n'envoie que ce qui a changé.
+- **Après chaque changement d'état**, quelle qu'en soit la cause, le serveur recalcule la vue de chaque tablette connectée et les pages qu'elle regarde (il garde la dernière version envoyée de chacune), et n'envoie que ce qui a changé, à qui c'est arrivé.
 
 ---
 

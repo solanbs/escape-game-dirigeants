@@ -7,12 +7,14 @@
  *   … -- ops123 --page linkedin.com/in/david-ecnasiol          (regarde une page, affiche ses mises à jour)
  *   … -- master123 --cmd mailDavid.send                        (envoie une action : noeud.entrée[=valeur])
  *
+ * Affiche chaque vue reçue (`view` : les nœuds que voit la tablette), poussée par le serveur.
+ *
  * Variables : SERVER_URL (défaut http://localhost:3000).
  * Reste connectée jusqu'à Ctrl+C. Si le serveur redémarre, elle se reconnecte
  * avec son jeton, comme le fera une vraie tablette.
  */
 import { io } from 'socket.io-client'
-import type { AuthPayload, CommandResult, PageUpdate, PageWatchResult, Welcome } from '@escape/shared'
+import type { AuthPayload, CommandResult, PageUpdate, PageWatchResult, ViewState, Welcome } from '@escape/shared'
 
 const args = process.argv.slice(2)
 const pageIndex = args.indexOf('--page')
@@ -62,6 +64,11 @@ socket.on('welcome', (welcome: Welcome) => {
   }
 })
 
+socket.on('view', (view: ViewState) => {
+  const noeuds = view.nodes.map((n) => n.id).join(', ') || '(rien)'
+  console.log(`[${heure()}] 👁  vue (écran « ${view.ecran} ») : ${noeuds}`)
+})
+
 socket.on('page:update', (update: PageUpdate) => {
   if (!update.page) {
     console.log(`[${heure()}] 🔄 la page « ${update.url} » n'est plus visible`)
@@ -107,7 +114,7 @@ socket.on('partie:terminee', (fin: { message: string }) => {
 })
 
 socket.onAny((event: string, ...payload: unknown[]) => {
-  if (!['welcome', 'page:update', 'partie:terminee'].includes(event)) console.log(`[${heure()}] 📨 ${event}`, ...payload)
+  if (!['welcome', 'view', 'page:update', 'partie:terminee'].includes(event)) console.log(`[${heure()}] 📨 ${event}`, ...payload)
 })
 
 process.on('SIGINT', () => {
