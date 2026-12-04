@@ -127,6 +127,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
    - que les vues sont poussées : quand le MJ force une étape, la vue du master change sans action du joueur ;
    - que le journal marche : une ops retrouve l'annonce du scénario, reçoit en direct un indice du MJ, et ne voit jamais la mécanique du jeu ;
+   - que le temps marche : un compte à rebours lancé par le scénario est visible du MJ et s'arrête pendant la pause ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
 
    Si une fonctionnalité importante est ajoutée, **ajouter sa vérification** dans `scripts/check-docker.sh`.

@@ -185,8 +185,8 @@ describe('scénario de démo, de bout en bout', () => {
     play(master, 'plansPath', 'submit', '/srv/aero/plans.zip')
     assert.ok(visible('master').includes('exfil'))
 
-    // Les opé n'ont jamais vu les outils offensifs.
-    assert.deepEqual(visible('ops'), ['browser', 'cracker'])
+    // Les opé n'ont jamais vu les outils offensifs (seulement le compte à rebours de la ronde).
+    assert.deepEqual(visible('ops'), ['browser', 'cracker', 'rondeAgent'])
 
     // Le MJ voit tout, y compris les nœuds sans vue joueur (cue IoT, AllOf…).
     assert.ok(game.gmView().some((n) => n.id === 'alarmOffCue'))

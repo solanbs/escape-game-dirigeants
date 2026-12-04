@@ -8,8 +8,19 @@ import type { JournalEntry, SessionInfo } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
 import type { EngineState } from '../timeline/index.js'
 
-/** Une session = ses infos publiques + l'état du moteur. */
-export type Session = SessionInfo & { state: EngineState }
+/**
+ * L'horloge de la partie : le temps de jeu ne compte que pendant `running`.
+ * Temps de jeu = `ecouleMs` + (maintenant − `depuis`) si la partie tourne.
+ */
+export type GameClock = {
+  /** Temps de jeu accumulé jusqu'à la dernière pause (ms). */
+  ecouleMs: number
+  /** Heure réelle (epoch ms) du dernier lancement ou de la dernière reprise ; null hors `running`. */
+  depuis: number | null
+}
+
+/** Une session = ses infos publiques + l'état du moteur + son horloge. */
+export type Session = SessionInfo & { state: EngineState; clock: GameClock }
 
 /** Les sorties du jeu. */
 export interface Outputs {

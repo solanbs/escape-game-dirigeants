@@ -77,6 +77,7 @@ socket.on('welcome', (welcome: Welcome) => {
     role: welcome.role,
     ecran: welcome.ecran,
     tablette: welcome.tablette,
+    decalageServeurMs: welcome.heureServeur - Date.now(),
     enLigne: true,
     erreur: '',
   })

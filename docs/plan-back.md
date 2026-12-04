@@ -22,7 +22,8 @@
 | Scénario Carbona (red team) : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à écrire par l'équipe scénario |
 | Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
 | Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
-| Le temps (`Timer`, `Delay`) | ❌ étape 8 |
+| Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
+| La recherche (faux Google) | ❌ étape 9 |
 
 **Commandes utiles**
 
@@ -35,7 +36,7 @@ npm run mj -w @escape/server -- etat                  # faux MJ : état du back-
 npm run mj -w @escape/server -- charger demo "Les Requins"   # ouvrir une partie (affiche le code)
 npm run mj -w @escape/server -- lancer                # lancer (aussi : pause, reprendre, terminer)
 npm run mj -w @escape/server -- forcer alarmPanel.solved   # forcer une étape (ou noeud.entree=valeur)
-npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : nœuds, indices, tablettes
+npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : nœuds, temps, indices, tablettes
 npm run mj -w @escape/server -- indice alarme-1 role:ops   # envoyer un indice préparé (ou : tous, tablette:ops-2)
 npm run mj -w @escape/server -- message "Plus que 10 minutes" tablette:ops-2   # un message écrit à la main
 npm run mj -w @escape/server -- journal               # tout le journal de la partie
@@ -302,17 +303,32 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 8 : le temps
+### Étape 8 : le temps ✅ faite (serveur et back-office)
 
 **But** : le scénario peut attendre ou compter à rebours (par exemple, « l'agent de sécurité arrive 15 minutes après le déclenchement de l'alarme »).
 
-| Où | Ce qu'on ajoute |
-|---|---|
-| `timeline/nodes` | `Timer` (entrées `start`, `stop` ; sortie `elapsed`) et `Delay`. Ils produisent un effet `schedule` ; la timeline n'appelle jamais `setTimeout`. |
-| `session` | Programmer les délais demandés, réinjecter l'action à l'expiration (acteur `timer`), les suspendre pendant la pause, les reprendre après un redémarrage. |
-| `backoffice` | Le temps restant de chaque compte à rebours dans le tableau de bord. |
+```
+ Timer.start ──► ctx.schedule('elapse', 15 min) ──► état : wakeups [{ rondeAgent.elapse à 15:00 de jeu }]
+                                                          │  (sauvegardé avec la partie)
+ session : après chaque changement, un setTimeout par réveil, seulement pendant `running`
+                                                          │
+ 15:00 de jeu ──► dispatch({ rondeAgent.elapse, from: timer }) ──► elapsed ──► liens, journal, vues…
+```
 
-**Terminé quand** : un `Timer` de démonstration déclenche sa sortie au bon moment ; la pause le suspend ; tests avec une horloge simulée (sans attendre réellement).
+| Où | Ce qui a été fait |
+|---|---|
+| `timeline` | Pas d'effet `schedule` finalement : les réveils sont **dans l'état** (`wakeups`), ce qui les sauvegarde avec la partie. `ctx.now`, `ctx.schedule`, `ctx.cancel` ; `wakeups` d'un type (entrées interdites aux joueurs) ; `at` d'une action ; vue calculée avec une `ViewClock`. |
+| `timeline/nodes` | `Timer` (`start`, `stop` ; `elapsed` ; vue `{ titre, etat, finMs \| restantMs }`) et `Delay` (`in`, `cancel` ; `out`, avec la valeur reçue). Durées : `90`, `90s`, `15min`, `1h30`… |
+| `session` | L'horloge de jeu (`clock`, pauses exclues, sauvegardée) ; un vrai minuteur par réveil pendant `running`, désarmé en pause, réarmé à la reprise et au redémarrage ; le réveil entre par `dispatch` (acteur `timer`, tracé dans le journal du MJ). |
+| `backoffice` | `tempsDeJeuMs` et `minuteurs` dans le tableau de bord ; « ⚡ maintenant » pour faire sonner un compte à rebours. |
+| `shared` | `Welcome.heureServeur`, `TableauDeBord.tempsDeJeuMs`, `MinuteurMJ`. |
+| scénarios | Démo : `rondeAgent`, 15 min après l'alarme, visible du master et des ops, annonce dans le journal à la fin. Gabarit : `Timer` et `Delay` dans `templates/scenario.yaml`. |
+| front | Back-office : bloc « Temps de jeu » du tableau de bord. Tablettes : `connexion.decalageServeurMs` pour décompter un `Timer`. |
+| outils | Faux MJ : `tableau` affiche le temps de jeu et les minuteurs. Contrôle Docker : la ronde démarre avec l'alarme et reste figée pendant la pause. |
+
+**Constaté** (tests avec horloge simulée) : le `Timer` sonne à la milliseconde près, sans action de personne ; une pause de 60 min ne le fait pas avancer ; il reprend là où il en était ; il est réarmé après un redémarrage ; un joueur ne peut pas le faire sonner ; le MJ peut.
+
+**Reste côté front (Joao)** : afficher un `Timer` de la vue (`finMs` → décompte local avec `connexion.decalageServeurMs` ; `restantMs` figé en pause).
 
 ---
 

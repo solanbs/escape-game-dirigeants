@@ -148,7 +148,7 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
     watchers.set(socket.id, watcher)
 
     void socket.join(role)
-    const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token, tablette }
+    const welcome: Welcome = { role, ecran: session.config!.roles[role]!.ecran, token, tablette, heureServeur: Date.now() }
     socket.emit('welcome', welcome)
     sendView(watcher)
     // Tout son journal : une tablette qui redémarre retrouve tout.

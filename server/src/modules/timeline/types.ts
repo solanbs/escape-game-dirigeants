@@ -31,6 +31,27 @@ export type EngineInput = {
   input: string
   payload?: unknown
   from: Actor
+  /**
+   * Heure de jeu de l'action, en ms : le temps de partie écoulé, pauses
+   * exclues (horloge de la session). Le moteur ne lit jamais l'heure lui-même.
+   * Défaut : 0.
+   */
+  at?: number
+}
+
+/** Un réveil demandé par un nœud (ctx.schedule) : son entrée `input` sera appelée à l'heure de jeu `at`. */
+export type Wakeup = { node: string; input: string; at: number }
+
+/**
+ * L'heure, pour calculer une vue (fournie par la session ; le moteur reste pur).
+ * Une vue doit rester la même tant que rien ne change : pas de « temps restant »
+ * qui bouge à chaque calcul, mais une heure de fin.
+ */
+export type ViewClock = {
+  /** Heure de jeu (ms de partie, pauses exclues). */
+  now: number
+  /** Heure du serveur (epoch ms) qui correspond à cette heure de jeu si la partie tourne ; null sinon (pause). */
+  toServerTime(gameMs: number): number | null
 }
 
 /** Réponse renvoyée à celui qui a envoyé la commande. */
@@ -64,10 +85,20 @@ export interface Ctx<C, S> {
   /** État du nœud : on peut le modifier directement. */
   state: S
   readonly from: Actor
+  /** Heure de jeu de l'action (ms de partie, pauses exclues). */
+  readonly now: number
   /** Déclenche une sortie : le moteur suit les liens branchés dessus. */
   emit(output: string, payload?: unknown): void
-  /** Demande un effet de bord (cue IoT, notification…). */
+  /** Demande un effet de bord (cue IoT, entrée de journal…). */
   effect(effect: Effect): void
+  /**
+   * Demande un réveil : l'entrée `input` (déclarée dans `wakeups`) sera appelée
+   * dans `delayMs` ms de jeu, par l'acteur `timer`. Remplace un réveil déjà prévu
+   * pour la même entrée. La session s'occupe de l'heure réelle et des pauses.
+   */
+  schedule(input: string, delayMs: number): void
+  /** Annule le réveil prévu pour cette entrée, s'il y en a un. */
+  cancel(input: string): void
 }
 
 export type InputHandler<C, S> = (ctx: Ctx<C, S>, payload: unknown) => InputResult | void
@@ -94,10 +125,16 @@ export interface NodeType<C, S> {
   /** Entrées. Une fonction si les noms dépendent de la config (ex. AllOf). */
   readonly inputs: Handlers<C, S> | ((config: C) => Handlers<C, S>)
   /**
+   * Entrées réservées aux réveils (ctx.schedule) : un joueur ne peut jamais les
+   * appeler, même s'il est dans `allow`. Le MJ peut (bo:force).
+   */
+  readonly wakeups?: readonly string[]
+  /**
    * Ce que voient les joueurs. Absent = jamais affiché aux joueurs.
    * Ne JAMAIS y mettre de solution : ces données partent vers les tablettes.
+   * `clock` : pour les comptes à rebours (voir ViewClock).
    */
-  view?(state: S, config: C): unknown
+  view?(state: S, config: C, clock: ViewClock): unknown
 }
 
 /** Le registre mélange des types aux configs différentes, d'où le `any`. */
@@ -166,6 +203,8 @@ export type EngineState = {
   nodes: Record<string, NodeRuntime>
   /** Sorties déjà déclenchées ('alarmPanel.solved', 'mailDavid.sent'…), dans l'ordre, sans doublon. */
   fired: string[]
+  /** Réveils en attente, triés par heure. Sauvegardés avec l'état : ils survivent à un redémarrage. */
+  wakeups: Wakeup[]
 }
 
 export type RunResult = {
@@ -186,12 +225,12 @@ export interface Engine {
    * entre dans `fired` et les liens branchés dessus sont suivis. Le nœud lui-même
    * ne change pas d'état. Fonction pure, comme `run`.
    */
-  fire(state: EngineState, node: string, output: string, from: Actor): RunResult
+  fire(state: EngineState, node: string, output: string, from: Actor, at?: number): RunResult
   /**
    * Ce que voient les joueurs : les nœuds actifs, qui ont une vue, et que
-   * `canSee` laisse passer (la session y évalue `visible`).
+   * `canSee` laisse passer (la session y évalue `visible`). `clock` : l'heure (défaut : 0, en pause).
    */
-  view(state: EngineState, canSee: (def: NodeDef) => boolean): NodeView[]
+  view(state: EngineState, canSee: (def: NodeDef) => boolean, clock?: ViewClock): NodeView[]
   /** Ce que voit le MJ : tout, y compris l'état brut et les nœuds inactifs. */
   gmView(state: EngineState): NodeView[]
   /** Les sorties déclarées par chaque nœud : sert à vérifier les `after` / `before` au démarrage. */

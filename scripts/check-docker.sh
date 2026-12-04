@@ -164,7 +164,19 @@ rm -f "$ops_log"
 contains "$(mj journal)" "mj \[MJ seul\].*indice alarme-1 → ops" || fail "l'envoi de l'indice n'est pas tracé dans le journal du MJ"
 ok "journal : annonce du scénario chez l'ops, indice du MJ reçu en direct (bo:indice → journal:add), tracé côté MJ"
 
-# 13. Aucune erreur dans les logs du serveur
+# 13. Le temps : l'alarme forcée au point 11 a lancé la ronde de l'agent (Timer de 15 min) ;
+#     le MJ voit le compte à rebours, figé pendant la pause.
+tableau_out=$(mj tableau)
+contains "$tableau_out" "⏱  rondeAgent\.elapse dans 1[45]:" || fail "le compte à rebours de la ronde n'apparaît pas dans le tableau du MJ : $tableau_out"
+contains "$(mj pause)" "partie en pause" || fail "le MJ n'arrive pas à mettre la partie en pause"
+avant=$(grep -oE "rondeAgent\.elapse dans [0-9:]+" <<<"$(mj tableau)")
+sleep 2
+apres=$(grep -oE "rondeAgent\.elapse dans [0-9:]+" <<<"$(mj tableau)")
+[ -n "$avant" ] && [ "$avant" = "$apres" ] || fail "le compte à rebours continue pendant la pause ($avant → $apres)"
+contains "$(mj reprendre)" "partie reprise" || fail "le MJ n'arrive pas à reprendre la partie"
+ok "temps : compte à rebours lancé par le scénario, visible du MJ, figé pendant la pause"
+
+# 14. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi

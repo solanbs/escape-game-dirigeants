@@ -63,6 +63,21 @@ nodes:
     type: AllOf
     config: { of: [premiere, seconde] }
 
+  # --- Timer : un compte à rebours, en temps de partie (il s'arrête pendant la pause)
+  #     entrées : start (ignoré s'il tourne déjà), stop ; sortie : elapsed (à la fin)
+  #     durée : 90 (secondes), 90s, 15min, 1h30, 2min30s…
+  #     les joueurs qui le voient reçoivent { titre, etat, restantMs }
+  exempleCompteARebours:
+    type: Timer
+    config: { duree: 15min, titre: Titre affiché aux joueurs }   # titre facultatif
+    visible: { roles: [master], after: exempleCode.solved }
+
+  # --- Delay : retarde un signal (la valeur reçue ressort telle quelle)
+  #     entrées : in (ignoré pendant l'attente), cancel ; sortie : out (après la durée)
+  exempleRetard:
+    type: Delay
+    config: { duree: 30s }
+
   # --- IotCue : une ambiance lumière + son (le gateway IoT la joue)
   #     entrée : play
   #     cues : alarm, alarm-off, success, failure, ambiance
@@ -74,3 +89,5 @@ nodes:
 links:
   - [exempleCode.solved, exempleApp.enable]
   - [exempleCode.solved, exempleCue.play]
+  - [exempleCode.solved, exempleCompteARebours.start]
+  - [exempleCompteARebours.elapsed, exempleRetard.in]

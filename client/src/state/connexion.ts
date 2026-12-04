@@ -23,6 +23,11 @@ export const connexion = reactive({
   ecran: '',
   /** Identifiant de cette tablette (« ops-2 »), à montrer au MJ s'il veut lui envoyer un indice. */
   tablette: '',
+  /**
+   * Avance de l'horloge du serveur sur celle de la tablette (ms). Un compte à rebours
+   * donne sa fin en heure du serveur (`finMs`) : restant = finMs − (Date.now() + decalageServeurMs).
+   */
+  decalageServeurMs: 0,
   /** Le serveur est-il joignable en ce moment ? (faux pendant une coupure réseau) */
   enLigne: false,
   /** Dernier message d'erreur à montrer à l'utilisateur, vide sinon. */

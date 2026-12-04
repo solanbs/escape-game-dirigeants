@@ -70,6 +70,11 @@ export type Welcome = {
   token: string
   /** Identifiant de cette tablette (« ops-2 »), stable : le MJ l'utilise pour lui envoyer un indice. */
   tablette: string
+  /**
+   * Heure du serveur à l'envoi (epoch ms). Les comptes à rebours donnent leur fin en
+   * heure du serveur : la tablette corrige son horloge avec (heureServeur − Date.now()).
+   */
+  heureServeur: number
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +223,14 @@ export type TableauDeBord = {
   noeuds: NoeudMJ[]
   pages: PageExpliquee[]
   indices: IndiceMJ[]
+  /** Temps de partie écoulé (ms, pauses exclues). */
+  tempsDeJeuMs: number
+  /** Les réveils en attente (comptes à rebours, délais), du plus proche au plus lointain. */
+  minuteurs: MinuteurMJ[]
 }
+
+/** Un réveil en attente : `noeud.entree` sera appelée dans `restantMs` ms de partie. */
+export type MinuteurMJ = { noeud: string; entree: string; restantMs: number }
 
 /** Une tablette de la partie, pour viser une seule tablette avec un indice. */
 export type TabletteMJ = {

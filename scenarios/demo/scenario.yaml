@@ -8,7 +8,7 @@
 #
 # Il montre : un enchaînement séquentiel, deux énigmes en parallèle (AllOf),
 # des applications qui se débloquent, un cue IoT, une entrée de journal
-# affichée aux joueurs, et des nœuds visibles selon le rôle.
+# affichée aux joueurs, un compte à rebours, et des nœuds visibles selon le rôle.
 # Les indices que le MJ peut envoyer sont dans indices/.
 
 title: Démonstration du moteur (scénario de test)
@@ -44,6 +44,14 @@ nodes:
   alarmOffCue:                        # lumières d'ambiance + arrêt de la sirène ; seul le MJ le voit
     type: IotCue
     config: { cue: alarm-off }
+
+  # --- Le temps : 15 min de partie après la coupure de l'alarme, l'agent fait sa ronde
+  rondeAgent:
+    type: Timer
+    config: { duree: 15min, titre: "Ronde de l'agent de sécurité" }
+    visible: { roles: [master, ops], after: alarmPanel.solved }
+    journal:
+      elapsed: { texte: "{heure} : l'agent de sécurité fait sa ronde. Tout le monde se cache !", pour: { tous: true }, notifier: true }
 
   # --- Étape B : la session de Maël (inactive tant que l'alarme sonne) -----------
   maelSession:
@@ -89,6 +97,7 @@ nodes:
 links:
   - [alarmPanel.solved, alarmOffCue.play]
   - [alarmPanel.solved, maelSession.enable]
+  - [alarmPanel.solved, rondeAgent.start]
 
   - [maelSession.solved, shell.enable]
   - [maelSession.solved, rootPassword.enable]

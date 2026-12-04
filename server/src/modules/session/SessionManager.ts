@@ -29,7 +29,7 @@ import type {
 } from '@escape/shared'
 import { JOURNAL_DATA, PourSchema, rolesOf, ScenarioError, type IndiceDef, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
-import type { Effect, EngineInput, InputResult, RunResult } from '../timeline/index.js'
+import type { Effect, EngineInput, InputResult, RunResult, ViewClock } from '../timeline/index.js'
 import {
   explainCondition,
   explainPages,
@@ -60,6 +60,8 @@ export type SessionDeps = {
 
 export class SessionManager {
   private session: Session | null = null
+  /** Les vrais minuteurs (setTimeout) des réveils de l'état, armés seulement pendant `running`. */
+  private timers: ReturnType<typeof setTimeout>[] = []
   /** Le scénario chargé pour la partie courante. */
   private game: LoadedGame | null = null
   private log: Logger
@@ -87,6 +89,8 @@ export class SessionManager {
         this.session = saved
         this.log = this.sessionLog(saved)
         this.log.info({ status: saved.status }, 'partie reprise')
+        // Les réveils sont dans l'état sauvegardé : on les réarme.
+        this.armTimers()
       } catch (err) {
         this.baseLog.error({ err, session: saved.id }, 'partie non reprise : son scénario ne se charge plus')
       }
@@ -99,7 +103,7 @@ export class SessionManager {
 
   get info(): SessionInfo | null {
     if (!this.session) return null
-    const { state: _state, ...info } = this.session
+    const { state: _state, clock: _clock, ...info } = this.session
     return info
   }
 
@@ -137,7 +141,7 @@ export class SessionManager {
       ecran: this.config?.roles[role]?.ecran ?? '',
       session: this.info,
       // `visible` du nœud, évalué par le module views (même règle que les pages).
-      nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired)) : [],
+      nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired), this.viewClock()) : [],
     }
   }
 
@@ -180,6 +184,8 @@ export class SessionManager {
         data: i.data,
         utile: i.utile.after.every((o) => fired.includes(o)) && !i.utile.before.some((o) => fired.includes(o)),
       })),
+      tempsDeJeuMs: this.gameTime(),
+      minuteurs: this.session!.state.wakeups.map((w) => ({ noeud: w.node, entree: w.input, restantMs: Math.max(0, w.at - this.gameTime()) })),
     }
   }
 
@@ -302,7 +308,7 @@ export class SessionManager {
 
     let run
     try {
-      run = this.game!.engine.fire(this.session!.state, target.node, target.output, { kind: 'gm' })
+      run = this.game!.engine.fire(this.session!.state, target.node, target.output, { kind: 'gm' }, this.gameTime())
     } catch (err) {
       this.log.error({ err, target }, 'erreur du moteur, action annulée')
       return { ok: false, message: 'Erreur interne' }
@@ -347,6 +353,7 @@ export class SessionManager {
       startedAt: null,
       endedAt: null,
       state: game.engine.init(),
+      clock: { ecouleMs: 0, depuis: null },
     }
     this.log = this.sessionLog(this.session)
     this.log.info({ scenario: game.scenarioId, code: this.session.code }, 'partie ouverte')
@@ -402,7 +409,7 @@ export class SessionManager {
 
     let run
     try {
-      run = this.game!.engine.run(s.state, input)
+      run = this.game!.engine.run(s.state, { ...input, at: this.gameTime() })
     } catch (err) {
       // Bug de scénario ou de type de nœud : on annule l'action, l'état reste intact.
       this.log.error({ err, input }, 'erreur du moteur, action annulée')
@@ -439,6 +446,7 @@ export class SessionManager {
       trace,
     })
     for (const effect of run.effects) this.apply(effect)
+    this.armTimers()
     this.commit(false)
 
     return run.result
@@ -467,9 +475,14 @@ export class SessionManager {
       throw new GameError(`Impossible de passer de « ${s.status} » à « ${to} »`)
     }
 
+    // L'horloge de jeu : elle tourne pendant `running`, s'arrête sinon.
+    const now = this.now().getTime()
+    if (s.status === 'running') s.clock = { ecouleMs: this.gameTime(), depuis: null }
     s.status = to
-    if (to === 'running' && s.startedAt === null) s.startedAt = this.now().getTime()
-    if (to === 'ended') s.endedAt = this.now().getTime()
+    if (to === 'running') s.clock = { ...s.clock, depuis: now }
+    if (to === 'running' && s.startedAt === null) s.startedAt = now
+    if (to === 'ended') s.endedAt = now
+    this.armTimers()
 
     this.log.info({ status: to }, 'changement de statut')
     this.writeJournal('session', { statut: to })
@@ -485,6 +498,42 @@ export class SessionManager {
     if (lifecycle) this.out.sessionChanged()
     this.out.pushViews()
     this.out.pagesChanged()
+  }
+
+  /** Temps de partie écoulé (ms), pauses exclues. C'est l'heure que voit le moteur. */
+  gameTime(): number {
+    const clock = this.session?.clock
+    if (!clock) return 0
+    return clock.ecouleMs + (clock.depuis === null ? 0 : this.now().getTime() - clock.depuis)
+  }
+
+  /** L'heure pour les vues : heure de jeu, et sa correspondance en heure du serveur si la partie tourne. */
+  private viewClock(): ViewClock {
+    const clock = this.session?.clock
+    return {
+      now: this.gameTime(),
+      toServerTime: (gameMs) =>
+        clock && clock.depuis !== null && this.session!.status === 'running' ? clock.depuis + (gameMs - clock.ecouleMs) : null,
+    }
+  }
+
+  /**
+   * Arme un vrai minuteur par réveil de l'état, seulement pendant `running`.
+   * Appelé après chaque changement : on repart de zéro, c'est simple et il y en a peu.
+   * À l'échéance, le réveil entre par `dispatch`, comme toute action (acteur `timer`).
+   */
+  private armTimers() {
+    for (const timer of this.timers) clearTimeout(timer)
+    this.timers = []
+    const s = this.session
+    if (!s || s.status !== 'running') return
+    const now = this.gameTime()
+    for (const w of s.state.wakeups) {
+      const timer = setTimeout(() => this.dispatch({ node: w.node, input: w.input, from: { kind: 'timer' } }), Math.max(0, w.at - now))
+      // Un minuteur en attente n'empêche pas le processus de s'arrêter.
+      timer.unref?.()
+      this.timers.push(timer)
+    }
   }
 
   private sessionLog(s: Session): Logger {

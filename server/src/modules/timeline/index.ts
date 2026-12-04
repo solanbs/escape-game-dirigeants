@@ -25,5 +25,7 @@ export type {
   RunResult,
   Scenario,
   TraceEntry,
+  ViewClock,
+  Wakeup,
 } from './types.js'
-export { AllOf, App, IotCue, MailThread, PasswordLock, registry } from './nodes/index.js'
+export { AllOf, App, Delay, IotCue, MailThread, parseDuree, PasswordLock, registry, Timer } from './nodes/index.js'

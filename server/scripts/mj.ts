@@ -100,6 +100,9 @@ socket.once('bo:etat', (state: BackofficeState) => {
     else {
       for (const n of t.noeuds) console.log(`${n.enabled ? '🟢' : '⚪'} ${n.id} (${n.type}) ${JSON.stringify(n.etat)}`)
       console.log(`sorties déclenchées : ${t.fired.join(', ') || '(aucune)'}`)
+      const mmss = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`
+      console.log(`temps de jeu : ${mmss(t.tempsDeJeuMs)}`)
+      for (const m of t.minuteurs) console.log(`⏱  ${m.noeud}.${m.entree} dans ${mmss(m.restantMs)}`)
       for (const i of t.indices) console.log(`${i.utile ? '💡' : '  '} indice ${i.id} (${i.type}) ${JSON.stringify(i.data)}`)
       console.log(`tablettes : ${state.tablettes.map((x) => `${x.id}${x.connectee ? '' : ' (déconnectée)'}`).join(', ') || '(aucune)'}`)
     }

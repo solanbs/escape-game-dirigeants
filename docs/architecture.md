@@ -366,14 +366,17 @@ interface NodeType<Config, State> {
   init(config: Config): State
   inputs: Handlers | ((config: Config) => Handlers)   // fonction si les noms dépendent de la config (AllOf)
   config: ZodType<Config>                             // forme de la config, vérifiée au chargement
-  view?(state: State, config: Config): unknown        // ce que voient les joueurs ; absent = invisible
-  roles?(config: Config): string[]                    // rôles cités dans la config, vérifiés contre config.yaml
+  wakeups?: string[]                                  // entrées réservées aux réveils : jamais un joueur
+  view?(state: State, config: Config, clock: ViewClock): unknown   // ce que voient les joueurs ; absent = invisible
 }
 
 // Dans une entrée :
 // ctx.state / ctx.config         état (modifiable) et config du nœud
+// ctx.now                        heure de jeu de l'action (ms de partie, pauses exclues)
 // ctx.emit('solved')             déclenche les liens branchés sur cette sortie
 // ctx.effect({ type: 'cue', … }) effet de bord, transmis par la session au bon module
+// ctx.schedule('elapse', ms)     demande un réveil : cette entrée sera appelée dans ms de jeu
+// ctx.cancel('elapse')           annule ce réveil
 // return { ok, message }         réponse renvoyée à la tablette qui a envoyé la commande
 ```
 
@@ -393,9 +396,10 @@ Gérées par le moteur :
 ### État et exécution
 
 ```ts
-type TimelineState = {
+type EngineState = {
   nodes: Record<string, { enabled: boolean; data: unknown }>
   fired: string[]
+  wakeups: { node: string; input: string; at: number }[]   // réveils en attente, en heure de jeu
 }
 ```
 
@@ -413,9 +417,15 @@ Garde-fous : une limite de signaux par action (contre les boucles), une file FIF
 
 ### Types de nœuds
 
-Existants (config et entrées / sorties de chacun : `templates/scenario.yaml`) : `PasswordLock`, `App`, `MailThread`, `AllOf`, `IotCue`. (`Notify` a été retiré à l'étape 7 : un message aux joueurs s'écrit avec `journal:`.) Prévus, au fur et à mesure des besoins : `AnyOf`, `Counter`, `Timer`, `Delay`, et les nœuds alimentés par le clavier et la porte (section 11.4).
+Existants (config et entrées / sorties de chacun : `templates/scenario.yaml`) : `PasswordLock`, `App`, `MailThread`, `AllOf`, `IotCue`, `Timer`, `Delay`. (`Notify` a été retiré à l'étape 7 : un message aux joueurs s'écrit avec `journal:`.) Prévus, au fur et à mesure des besoins : `AnyOf`, `Counter`, et les nœuds alimentés par le clavier et la porte (section 11.4).
 
-**Le temps** : le moteur n'appelle jamais `setTimeout`. Un nœud `Timer` produit un effet `schedule` ; la session programme le délai et réinjecte une action quand il expire.
+**Le temps** (étape 8) : le moteur n'appelle jamais `setTimeout` et ne lit jamais l'heure.
+- **L'heure de jeu** : le temps de partie écoulé, qui ne compte que pendant `running` (ni la salle d'attente, ni les pauses). La session la tient (`clock` de la session : `ecouleMs` + depuis la dernière reprise) et la donne à chaque action (`at`), que les nœuds lisent dans `ctx.now`.
+- **Les réveils** : un nœud demande `ctx.schedule(entrée, durée)` ; le réveil est rangé dans l'état (`wakeups`), donc sauvegardé avec la partie. Après chaque changement, la session arme un vrai minuteur par réveil (seulement pendant `running`) ; à l'échéance, elle envoie l'entrée par `dispatch`, avec l'acteur `timer`. Un réveil annulé entre-temps ne fait rien.
+- **Les entrées de réveil** (`wakeups` du type, ex. `elapse`) ne sont jamais appelables par un joueur, même dans `allow`. Le MJ peut les forcer (« ⚡ maintenant » dans le tableau de bord).
+- **Pause** : les minuteurs sont désarmés et l'heure de jeu s'arrête ; à la reprise, ils repartent pour le temps qui restait. **Redémarrage du serveur** : les réveils sont réarmés depuis l'état sauvegardé ; si la partie tournait, le temps où le serveur était arrêté compte (les joueurs, eux, ont continué).
+- **Les vues ne bougent pas toutes seules** : un `Timer` qui tourne donne son heure de fin en heure du serveur (`finMs`), pas un temps restant qui changerait à chaque calcul ; la tablette décompte elle-même (corrigée avec `heureServeur` de `welcome`). En pause, il donne `restantMs`, figé.
+- Durées dans `scenario.yaml` : `90` (secondes), `90s`, `15min`, `1h`, `1h30`, `2min30s`.
 
 ---
 
@@ -572,7 +582,7 @@ Types dans `shared/src/protocol.ts`.
 
 | Serveur → client | Contenu | Quand |
 |---|---|---|
-| `welcome` | `{ role, ecran, token, tablette }` (`tablette` : identifiant stable, « ops-2 ») | après une connexion acceptée |
+| `welcome` | `{ role, ecran, token, tablette, heureServeur }` (`tablette` : identifiant stable, « ops-2 » ; `heureServeur` : pour décompter les `Timer`) | après une connexion acceptée |
 | `partie:etat` | `{ equipe, statut, roles }` : statut de la partie et, par rôle, places (`max`) et tablettes connectées | à chaque connexion ou déconnexion d'une tablette, et à chaque changement de statut |
 | `partie:terminee` | `{ message }` | quand le MJ termine la partie (la tablette est ensuite déconnectée) |
 | `view` | `ViewState` du rôle | à la connexion, puis dès qu'elle change, **quelle qu'en soit la cause** (action d'un autre joueur, du MJ, de l'IoT, du temps) : la tablette n'a rien à demander |
@@ -594,7 +604,7 @@ Types dans `shared/src/protocol.ts`.
 | Serveur → MJ | Contenu | Quand |
 |---|---|---|
 | `bo:welcome` | `{ token }` | après une connexion acceptée |
-| `bo:etat` | `{ scenarios, partie, roles, tableau, tablettes }` : `roles` = places et tablettes connectées par rôle ; `tableau` = le tableau de bord (chaque nœud avec son état, sa config, qui le voit, ses entrées et sorties ; les sorties déclenchées ; chaque page et chaque partie de page avec qui la voit : visible, à venir, disparue ; les indices préparés, avec `utile`) ; `tablettes` = `{ id, role, connectee }` | à la connexion, puis après chaque changement (partie, tablettes, état du jeu) |
+| `bo:etat` | `{ scenarios, partie, roles, tableau, tablettes }` : `roles` = places et tablettes connectées par rôle ; `tableau` = le tableau de bord (chaque nœud avec son état, sa config, qui le voit, ses entrées et sorties ; les sorties déclenchées ; chaque page et chaque partie de page avec qui la voit : visible, à venir, disparue ; les indices préparés, avec `utile` ; le temps de jeu et les réveils en attente, `minuteurs`) ; `tablettes` = `{ id, role, connectee }` | à la connexion, puis après chaque changement (partie, tablettes, état du jeu) |
 | `bo:journal` | `JournalEntry[]` : tout le journal de la partie | à la connexion, et quand le MJ ouvre une partie |
 | `bo:journal:add` | `JournalEntry` | à chaque nouvelle entrée |
 
