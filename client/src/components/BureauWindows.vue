@@ -3,8 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import '@/styles/style_windows.css'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
 
-defineEmits<{
-  back: []
+const emit = defineEmits<{
   google: []
   mail: []
 }>()
@@ -60,14 +59,24 @@ onUnmounted(() => {
   window.clearInterval(horloge)
 })
 
+/**
+ * Applications du menu Démarrer : seulement celles qui servent au scénario Carbona
+ * (navigateur pour l'OSINT, courrier pour David, fichiers de la session de Maël).
+ */
 const appsMenu = [
-  { icone: '🌐', nom: 'Edge', action: 'google' },
+  { icone: '🌐', nom: 'Navigateur', action: 'google' },
   { icone: '✉️', nom: 'Courrier', action: 'mail' },
   { icone: '📁', nom: 'Explorateur', action: 'fichiers' },
-  { icone: '📅', nom: 'Calendrier', action: '' },
-  { icone: '⚙️', nom: 'Paramètres', action: '' },
-  { icone: '💬', nom: 'Teams', action: 'teams' },
 ] as const
+
+type ActionApp = (typeof appsMenu)[number]['action']
+
+function lancerApp(action: ActionApp) {
+  menuOuvert.value = false
+  if (action === 'google') emit('google')
+  else if (action === 'mail') emit('mail')
+  else ouvrirDossier('documents')
+}
 </script>
 
 <template>
@@ -89,17 +98,7 @@ const appsMenu = [
           :key="app.nom"
           class="start-menu__app"
           type="button"
-          @click="
-            app.action === 'google'
-              ? ($emit('google'), (menuOuvert = false))
-              : app.action === 'mail'
-                ? ($emit('mail'), (menuOuvert = false))
-                : app.action === 'fichiers'
-                  ? ouvrirDossier('documents')
-                  : app.action === 'teams'
-                    ? ouvrirDossier('telechargements')
-                    : null
-          "
+          @click="lancerApp(app.action)"
         >
           <span class="app-icon">{{ app.icone }}</span>
           <span>{{ app.nom }}</span>
