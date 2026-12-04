@@ -1,6 +1,5 @@
 import { load } from 'js-yaml'
 import fichier from '@scenarios/scenario1_red_team/search.yaml?raw'
-import { idParUrl } from '@/data/pages'
 
 /*
  * PROVISOIRE : recherches du faux Google, lues directement par le client dans
@@ -20,8 +19,6 @@ export type Resultat = {
   url: string
   title: string
   snippet: string
-  /** Page YAML qui a cette url (son nom de fichier) ; absent = aucune page derrière. */
-  id?: string
 }
 
 let recherches: Recherche[] = []
@@ -79,7 +76,6 @@ export function rechercher(requete: string): Resultat[] {
   const texte = normaliser(requete)
   const mots = motsDe(requete)
   if (!mots.length) return []
-  const avecId = (rs: Resultat[]) => rs.map((r) => ({ ...r, id: idParUrl[r.url] }))
 
   // 1. Expression complète
   let meilleure: { score: number; recherche: Recherche } | null = null
@@ -92,7 +88,7 @@ export function rechercher(requete: string): Resultat[] {
       }
     }
   }
-  if (meilleure) return avecId(meilleure.recherche.results ?? [])
+  if (meilleure) return meilleure.recherche.results ?? []
 
   const resultats: Resultat[] = []
 
@@ -114,7 +110,7 @@ export function rechercher(requete: string): Resultat[] {
     }),
   )
 
-  return avecId(resultats)
+  return resultats
 }
 
 /** Une expression au hasard, pour le bouton « J'ai de la chance ». */

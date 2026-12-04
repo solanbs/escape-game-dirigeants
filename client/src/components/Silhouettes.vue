@@ -9,18 +9,21 @@ import type { PlacesRole } from '@escape/shared'
 
 const props = defineProps<{ roles: Record<string, PlacesRole> }>()
 
-/** Couleur de chaque rôle ; les rôles ajoutés plus tard prennent une couleur de secours. */
-const COULEURS: Record<string, string> = { master: '#2563eb', ops: '#16a34a' }
-const COULEUR_AUTRE = '#9333ea'
+/**
+ * Une couleur par rôle, dans l'ordre où config.yaml les déclare (1er bleu, 2e vert…).
+ * Le front ne connaît aucun nom de rôle (CLAUDE.md §3.4) : un rôle ajouté dans
+ * config.yaml prend la couleur suivante, sans toucher au code.
+ */
+const PALETTE = ['#2563eb', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777']
 const COULEUR_LIBRE = '#cbd5e1'
 
 const places = computed(() =>
-  Object.entries(props.roles).flatMap(([role, p]) =>
+  Object.entries(props.roles).flatMap(([role, p], rang) =>
     Array.from({ length: p.max }, (_, i) => ({
       cle: `${role}-${i}`,
       role,
       occupee: i < p.connectes,
-      couleur: i < p.connectes ? (COULEURS[role] ?? COULEUR_AUTRE) : COULEUR_LIBRE,
+      couleur: i < p.connectes ? PALETTE[rang % PALETTE.length]! : COULEUR_LIBRE,
     })),
   ),
 )

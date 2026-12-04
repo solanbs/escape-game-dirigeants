@@ -1,34 +1,29 @@
 <script setup lang="ts">
 /*
- * PROVISOIRE : joue le rôle du « navigateur du jeu » pour une seule page.
+ * Enveloppe des pages au template « Annonce » : la barre du faux navigateur,
+ * puis le template Annonce.vue qui affiche `data`.
  *
- * Il fait les trois choses que fera le futur navigateur (apps/Browser) pour
- * TOUTES les pages :
- *   1. trouver la page à afficher (ici dans pages.ts, demain via page:watch) ;
- *   2. dessiner la barre du navigateur (onglets + adresse) à partir de l'enveloppe ;
- *   3. passer `data` au template qui fait la mise en page (ici Annonce).
- *
- * Le template Annonce.vue, lui, est définitif.
+ * La page arrive TOUTE PRÊTE du serveur (PageView, via network/pages.ts et
+ * state/pages.ts) : l'enveloppe ne la cherche plus, elle l'affiche.
  */
+import { computed } from 'vue'
 import '@/styles/style_google.css'
-import type { AnnonceData } from '@escape/shared'
-import { pageAvecTemplate } from '@/data/pages'
+import type { AnnonceData, PageView } from '@escape/shared'
 import Annonce from '@/templates/Annonce.vue'
 
-const props = defineProps<{ siteId: string }>()
+const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: [] }>()
 
-// 1. Trouver la page (scenarios/scenario1_red_team/pages/<siteId>.yml)
-const page = pageAvecTemplate(props.siteId, 'Annonce')
-// La vérification du template garantit la forme de `data` (le serveur validera le YAML).
-const data = page?.data as AnnonceData | undefined
+// computed (et pas const) : quand le serveur envoie un page:update, `page` change
+// et l'affichage suit. App.vue ne nous donne qu'une page au template « Annonce ».
+const data = computed(() => props.page.data as AnnonceData)
 
 // Domaine affiché dans l'onglet : début de l'url (« leboncoin.fr/annonce/… » → « leboncoin.fr »)
-const domaine = page?.url.split('/')[0] ?? ''
+const domaine = computed(() => props.page.url.split('/')[0])
 </script>
 
 <template>
-  <div v-if="page && data" class="browser-window browser-window--maximized fake-site-browser">
+  <div class="browser-window browser-window--maximized fake-site-browser">
     <!-- 2. Barre du navigateur : identique pour toutes les pages, remplie par l'enveloppe -->
     <div class="browser-tabs">
       <button class="browser-tab" type="button" @click="$emit('back')">
