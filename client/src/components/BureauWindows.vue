@@ -2,6 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import '@/styles/style_windows.css'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
+import type { Appli } from '@/ecrans'
+
+/** Applications de cette tablette (d'après son écran, voir ecrans.ts) : le reste est masqué. */
+const props = defineProps<{ applis: readonly Appli[] }>()
+const peut = (appli: Appli) => props.applis.includes(appli)
 
 const emit = defineEmits<{
   google: []
@@ -26,6 +31,15 @@ const ouvrirDossier = (id: string) => {
   fichierOuvert.value = null
   explorateurOuvert.value = true
   menuOuvert.value = false
+}
+
+/**
+ * Raccourci du bureau vers un fichier : ouvre son dossier ET affiche son contenu,
+ * comme un double-clic sur un fichier dans Windows. Fichier introuvable → le dossier seul.
+ */
+const ouvrirFichier = (dossierId: string, nom: string) => {
+  ouvrirDossier(dossierId)
+  fichierOuvert.value = dossiersMael.find((d) => d.id === dossierId)?.fichiers.find((f) => f.nom === nom) ?? null
 }
 
 const basculerMenu = () => {
@@ -63,18 +77,18 @@ onUnmounted(() => {
  * Applications du menu Démarrer : seulement celles qui servent au scénario Carbona
  * (navigateur pour l'OSINT, courrier pour David, fichiers de la session de Maël).
  */
-const appsMenu = [
-  { icone: '🌐', nom: 'Navigateur', action: 'google' },
-  { icone: '✉️', nom: 'Courrier', action: 'mail' },
-  { icone: '📁', nom: 'Explorateur', action: 'fichiers' },
-] as const
+const tousLesApps: { icone: string; nom: string; appli: Appli }[] = [
+  { icone: '🌐', nom: 'Navigateur', appli: 'navigateur' },
+  { icone: '✉️', nom: 'Courrier', appli: 'courrier' },
+  { icone: '📁', nom: 'Explorateur', appli: 'fichiers' },
+]
+/** Le menu Démarrer ne montre que les applications de cette tablette. */
+const appsMenu = computed(() => tousLesApps.filter((app) => peut(app.appli)))
 
-type ActionApp = (typeof appsMenu)[number]['action']
-
-function lancerApp(action: ActionApp) {
+function lancerApp(appli: Appli) {
   menuOuvert.value = false
-  if (action === 'google') emit('google')
-  else if (action === 'mail') emit('mail')
+  if (appli === 'navigateur') emit('google')
+  else if (appli === 'courrier') emit('mail')
   else ouvrirDossier('documents')
 }
 </script>
@@ -98,7 +112,7 @@ function lancerApp(action: ActionApp) {
           :key="app.nom"
           class="start-menu__app"
           type="button"
-          @click="lancerApp(app.action)"
+          @click="lancerApp(app.appli)"
         >
           <span class="app-icon">{{ app.icone }}</span>
           <span>{{ app.nom }}</span>
@@ -117,39 +131,41 @@ function lancerApp(action: ActionApp) {
     </div>
 
     <div class="windows-page__desktop">
-      <!-- Icônes du bureau -->
-      <button class="desktop-icon" type="button" @click="ouvrirDossier('telechargements')">
-        <span class="desktop-icon__picture">💻</span>
-        <span class="desktop-icon__text">Ce PC</span>
-      </button>
+      <!-- Icônes du bureau : seulement celles des applications de cette tablette -->
+      <template v-if="peut('fichiers')">
+        <button class="desktop-icon" type="button" @click="ouvrirDossier('telechargements')">
+          <span class="desktop-icon__picture">💻</span>
+          <span class="desktop-icon__text">Ce PC</span>
+        </button>
 
-      <button class="desktop-icon" type="button" @click="ouvrirDossier('documents')">
-        <span class="desktop-icon__picture">📁</span>
-        <span class="desktop-icon__text">Documents</span>
-      </button>
+        <button class="desktop-icon" type="button" @click="ouvrirDossier('documents')">
+          <span class="desktop-icon__picture">📁</span>
+          <span class="desktop-icon__text">Documents</span>
+        </button>
 
-      <button class="desktop-icon" type="button" @click="ouvrirDossier('corbeille')">
-        <span class="desktop-icon__picture">🗑️</span>
-        <span class="desktop-icon__text">Corbeille</span>
-      </button>
+        <button class="desktop-icon" type="button" @click="ouvrirDossier('corbeille')">
+          <span class="desktop-icon__picture">🗑️</span>
+          <span class="desktop-icon__text">Corbeille</span>
+        </button>
+      </template>
 
-      <button class="desktop-icon" type="button" @click="$emit('google')">
+      <button v-if="peut('navigateur')" class="desktop-icon" type="button" @click="$emit('google')">
         <span class="desktop-icon__picture">🌐</span>
         <span class="desktop-icon__text">Google</span>
       </button>
 
-      <button class="desktop-icon" type="button" @click="$emit('mail')">
+      <button v-if="peut('courrier')" class="desktop-icon" type="button" @click="$emit('mail')">
         <span class="desktop-icon__picture">✉️</span>
         <span class="desktop-icon__text">Courrier</span>
       </button>
 
-      <button class="desktop-icon" type="button" @click="ouvrirDossier('bureau')">
+      <button v-if="peut('fichiers')" class="desktop-icon" type="button" @click="ouvrirFichier('bureau', 'Pense-bête.txt')">
         <span class="desktop-icon__picture">📝</span>
         <span class="desktop-icon__text">Pense-bête</span>
       </button>
 
       <!-- Explorateur de fichiers -->
-      <section v-if="explorateurOuvert" class="explorer" aria-label="Explorateur de fichiers">
+      <section v-if="explorateurOuvert && peut('fichiers')" class="explorer" aria-label="Explorateur de fichiers">
         <header class="explorer__title">
           <span>📁 {{ dossierActif.nom }} — Maël Morin</span>
           <button type="button" aria-label="Fermer" @click="explorateurOuvert = false">×</button>
@@ -202,9 +218,9 @@ function lancerApp(action: ActionApp) {
           </span>
         </button>
         <button class="taskbar__btn" type="button" aria-label="Recherche">🔍</button>
-        <button class="taskbar__btn" type="button" aria-label="Explorateur de fichiers" @click="ouvrirDossier('documents')">📁</button>
-        <button class="taskbar__btn" type="button" aria-label="Navigateur" @click="$emit('google')">🌐</button>
-        <button class="taskbar__btn" type="button" aria-label="Courrier" @click="$emit('mail')">✉️</button>
+        <button v-if="peut('fichiers')" class="taskbar__btn" type="button" aria-label="Explorateur de fichiers" @click="ouvrirDossier('documents')">📁</button>
+        <button v-if="peut('navigateur')" class="taskbar__btn" type="button" aria-label="Navigateur" @click="$emit('google')">🌐</button>
+        <button v-if="peut('courrier')" class="taskbar__btn" type="button" aria-label="Courrier" @click="$emit('mail')">✉️</button>
       </div>
       <time class="taskbar__clock">
         {{ formatHeure() }}<br />

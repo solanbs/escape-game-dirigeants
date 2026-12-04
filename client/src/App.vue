@@ -12,6 +12,7 @@ import PageIndexFile from '@/components/PageIndexFile.vue'
 import PageLinkedin from '@/components/PageLinkedin.vue'
 import PageSite from '@/components/PageSite.vue'
 import { pages } from '@/data/pages'
+import { applisDeLEcran, type Appli } from '@/ecrans'
 import { reprendreConnexion, seDeconnecter } from '@/network/connexion'
 import BackOffice from '@/shells/BackOffice.vue'
 import Connexion from '@/shells/Connexion.vue'
@@ -22,6 +23,13 @@ import { connexion } from '@/state/connexion'
 const page = ref<'windows' | 'google' | 'mail' | 'site'>('windows')
 /** Page fictive ouverte depuis Google : nom de son fichier YAML dans scenarios/scenario1_red_team/pages/. */
 const siteId = ref('')
+
+/**
+ * Applications de cette tablette, d'après l'écran que config.yaml donne à son rôle
+ * (`connexion.ecran`, voir ecrans.ts). Le front ne connaît aucun rôle.
+ */
+const applis = computed(() => applisDeLEcran(connexion.ecran))
+const peut = (appli: Appli) => applis.value.includes(appli)
 
 /**
  * Enveloppe à utiliser pour chaque template (champ `template:` des YAML).
@@ -80,17 +88,23 @@ onMounted(() => {
     </button>
 
     <!-- Écran d'arrivée : le bureau -->
-    <BureauWindows v-if="page === 'windows'" @google="page = 'google'" @mail="page = 'mail'" />
+    <BureauWindows
+      v-if="page === 'windows'"
+      :applis="applis"
+      @google="page = 'google'"
+      @mail="page = 'mail'"
+    />
 
     <FakeGoogle
       v-else-if="page === 'google'"
+      :avec-courrier="peut('courrier')"
       @close="page = 'windows'"
       @open-mail="page = 'mail'"
       @open-site="ouvrirPage"
     />
 
     <FakeMail
-      v-else-if="page === 'mail'"
+      v-else-if="page === 'mail' && peut('courrier')"
       @close="page = 'windows'"
       @badge-obtenu="() => {}"
     />

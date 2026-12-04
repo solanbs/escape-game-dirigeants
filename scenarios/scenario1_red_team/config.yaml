@@ -12,5 +12,7 @@ roles:
 
   ops:
     mot_de_passe: "ops123"
-    ecran: bureau
+    # Écran en lecture seule (navigateur, fichiers) : les ops cherchent et lisent,
+    # le master agit (courrier, codes). Écrans possibles : architecture.md §5.5.
+    ecran: bureau-lecture
     joueurs: { min: 1, max: 4 }

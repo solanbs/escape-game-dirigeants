@@ -11,6 +11,9 @@ const rechercheLancee = ref(false)
 const requeteLancee = ref('')
 const applicationsOuvertes = ref(false)
 
+/** `avecCourrier` : la tablette a-t-elle le courrier (écran, voir ecrans.ts) ? Sinon, pas d'accès à Gmail. */
+defineProps<{ avecCourrier: boolean }>()
+
 defineEmits<{
   close: []
   /** id de la page YAML cliquée (nom de son fichier). */
@@ -62,14 +65,15 @@ const resultats = computed(() => rechercher(requeteLancee.value))
 
     <div class="google-page">
       <header class="google-header">
-        <a href="#" class="header-link" @click.prevent="$emit('openMail')">Gmail</a>
+        <a v-if="avecCourrier" href="#" class="header-link" @click.prevent="$emit('openMail')">Gmail</a>
         <a href="#" class="header-link">Images</a>
-        <button class="apps-button" type="button" aria-label="Applications Google" @click="applicationsOuvertes = !applicationsOuvertes">
+        <!-- La grille d'applications ne contient que Gmail : masquée sans courrier. -->
+        <button v-if="avecCourrier" class="apps-button" type="button" aria-label="Applications Google" @click="applicationsOuvertes = !applicationsOuvertes">
           <svg focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
             <path d="M6,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM16,6c0,1.1 0.9,2 2,2s2,-0.9 2,-2 -0.9,-2 -2,-2 -2,0.9 -2,2zM12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2z"></path>
           </svg>
         </button>
-        <section v-if="applicationsOuvertes" class="google-apps" aria-label="Applications Google">
+        <section v-if="avecCourrier && applicationsOuvertes" class="google-apps" aria-label="Applications Google">
           <button type="button" @click="$emit('openMail'); applicationsOuvertes = false">
             <strong>✉️</strong>
             <span>Gmail</span>
