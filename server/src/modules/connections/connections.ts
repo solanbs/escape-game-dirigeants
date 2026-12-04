@@ -18,6 +18,7 @@ import type {
   PageUpdate,
   PageWatchResult,
   PartieTerminee,
+  RechercheResult,
   PlacesRole,
   TabletteMJ,
   ViewState,
@@ -28,7 +29,7 @@ import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor'>
+  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor' | 'search'>
   log: Logger
   /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
   onTabletsChanged?: () => void
@@ -51,6 +52,7 @@ export type Connections = {
 }
 
 const PageRequestSchema = z.object({ url: z.string().min(1) }).strict()
+const SearchSchema = z.object({ query: z.string().max(200) }).strict()
 const CommandSchema = z
   .object({ node: z.string().min(1), input: z.string().min(1), payload: z.unknown().optional() })
   .strict()
@@ -174,6 +176,18 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
       watcher.pages.set(url, JSON.stringify(page))
       log.debug({ role, url, trouvee: page !== null }, 'page demandée')
       reply(page ? { ok: true, page } : { ok: false })
+    })
+
+    // 3 bis. Une recherche dans le faux Google : réponse directe, les mots-clés restent ici.
+    socket.on('search', (payload: unknown, ack: unknown) => {
+      if (typeof ack !== 'function') return
+      const reply = ack as (result: RechercheResult) => void
+      const request = SearchSchema.safeParse(payload)
+      if (!request.success) {
+        log.warn({ role, socketId: socket.id }, 'search mal formé')
+        return reply({ results: [] })
+      }
+      reply({ results: session.search(role, tablette, request.data.query) })
     })
 
     // 4. La tablette quitte une page : plus de mises à jour pour celle-ci.

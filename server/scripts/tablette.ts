@@ -6,6 +6,7 @@
  *   npm run tablette -w @escape/server -- --token <jeton>     (reconnexion)
  *   … -- ops123 --page linkedin.com/in/david-ecnasiol          (regarde une page, affiche ses mises à jour)
  *   … -- master123 --cmd mailDavid.send                        (envoie une action : noeud.entrée[=valeur])
+ *   … -- ops123 --search "linkedin de david ecnasiol"          (une recherche dans le faux Google)
  *
  * Affiche chaque vue reçue (`view` : les nœuds que voit la tablette), poussée par le serveur,
  * et son journal (`journal` à la connexion, puis `journal:add` à chaque entrée qui la concerne).
@@ -15,13 +16,15 @@
  * avec son jeton, comme le fera une vraie tablette.
  */
 import { io } from 'socket.io-client'
-import type { AuthPayload, CommandResult, JournalVue, PageUpdate, PageWatchResult, ViewState, Welcome } from '@escape/shared'
+import type { AuthPayload, CommandResult, JournalVue, PageUpdate, PageWatchResult, RechercheResult, ViewState, Welcome } from '@escape/shared'
 
 const args = process.argv.slice(2)
 const pageIndex = args.indexOf('--page')
 const pageUrl = pageIndex >= 0 ? args[pageIndex + 1] : undefined
 const cmdIndex = args.indexOf('--cmd')
 const cmdArg = cmdIndex >= 0 ? args[cmdIndex + 1] : undefined
+const searchIndex = args.indexOf('--search')
+const searchArg = searchIndex >= 0 ? args[searchIndex + 1] : undefined
 const codeIndex = args.indexOf('--code')
 /** Code de la partie : celui donné par le back-office, ou DEMO (serveur lancé avec --demo). */
 const code = codeIndex >= 0 ? args[codeIndex + 1]! : (process.env.CODE ?? 'DEMO')
@@ -52,6 +55,13 @@ socket.on('welcome', (welcome: Welcome) => {
       }
       console.log(`[${heure()}] 📄 page reçue : « ${result.page.url} », template ${result.page.template}`)
       console.log(indent(result.page.data))
+    })
+  }
+
+  if (searchArg !== undefined) {
+    socket.emit('search', { query: searchArg }, (result: RechercheResult) => {
+      console.log(`[${heure()}] 🔎 « ${searchArg} » : ${result.results.length} résultat(s)`)
+      for (const r of result.results) console.log(`            ${r.url} — ${r.title}`)
     })
   }
 

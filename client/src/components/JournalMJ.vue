@@ -107,6 +107,8 @@ function resume(e: JournalEntry): string {
       return `${d.de} → ${d.commande} : refusé (${d.message})`
     case 'session':
       return `partie : ${d.statut}`
+    case 'recherche':
+      return `${d.de} cherche « ${d.saisie} » : ${d.resultats} résultat(s)`
     case 'indice':
       return `${d.titre ? `${d.titre} — ` : ''}${d.texte}`
     case 'message':

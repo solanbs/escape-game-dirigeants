@@ -128,9 +128,13 @@ C'est **le seul moteur de recherche du jeu** : les barres de recherche des autre
 - **garde la recherche la plus précise** quand plusieurs correspondent : celle dont le mot-clé reconnu a le plus de mots (`carbona proces` l'emporte sur `carbona`) ; en cas d'égalité, la première du fichier ;
 - **ne montre un résultat que si sa page est visible** pour la tablette (voir `visible`). Une page débloquée en cours de partie apparaît donc dans les résultats au bon moment.
 
-Les `url` des résultats doivent correspondre aux `url` des pages : le serveur refuse de démarrer sinon, ou si une expression régulière est invalide. **Changer l'`url` d'une page oblige à mettre `search.yaml` à jour.**
+Les `url` des résultats doivent correspondre aux `url` des pages : sinon, ou si une expression régulière est invalide, le scénario est invalide (le back-office affiche la raison et refuse de le charger). **Changer l'`url` d'une page oblige à mettre `search.yaml` à jour.**
 
-Pour l'instant, le front lit `search.yaml` directement (provisoire, `client/src/data/recherches.ts`) ; il passera par le serveur et son moteur quand l'étape 9 de plan-back.md sera faite.
+**Si aucun résultat de la recherche retenue n'est visible**, le moteur passe à la recherche suivante : écrivez donc aussi des recherches générales (`carbona`), elles servent de repli.
+
+Un pluriel en -s ou -x est reconnu (`offre` trouve « offres ») ; pour le reste (conjugaisons, fautes de frappe), utilisez une expression régulière.
+
+Le moteur tourne sur le serveur (étape 9 de plan-back.md, faite) : la tablette envoie la saisie (`search`) et reçoit seulement les résultats. Le front lit encore `search.yaml` directement (provisoire, `client/src/data/recherches.ts`) jusqu'à ce que le faux Google passe par `network/recherche.ts`.
 
 ## Ce qui n'est pas dans les pages
 

@@ -44,6 +44,8 @@ export type JournalMJData = {
   session: { statut: string }
   /** Ce que le MJ a fait (« indice alarme-1 → tous »). */
   mj: { texte: string }
+  /** Une recherche dans le faux Google (utile au MJ pour voir où bloquent les joueurs). */
+  recherche: { de: string; saisie: string; resultats: number }
 }
 
 // ---------------------------------------------------------------------------

@@ -121,6 +121,13 @@ export type PageWatchRequest = { url: string }
 /** Réponse directe à `page:watch`. `ok: false` = page introuvable (jamais « interdite »). */
 export type PageWatchResult = { ok: true; page: PageView } | { ok: false }
 
+/** `search` : une saisie dans le faux Google. Réponse : `RechercheResult`. */
+export type Recherche = { query: string }
+/** Un résultat du faux Google ; `url` est celle d'une page à ouvrir avec page:watch. */
+export type ResultatRecherche = { url: string; title: string; snippet: string }
+/** Les résultats (vide = « Aucun résultat »). Les mots-clés ne quittent jamais le serveur. */
+export type RechercheResult = { results: ResultatRecherche[] }
+
 /**
  * `page:update` : une page regardée par la tablette a changé (une partie est
  * apparue ou a disparu). `page: null` = elle n'est plus visible pour cette tablette.

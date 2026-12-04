@@ -20,6 +20,7 @@ import type {
   NodeView,
   PourJournal,
   PageView,
+  ResultatRecherche,
   Role,
   ScenarioSummary,
   SessionInfo,
@@ -37,6 +38,7 @@ import {
   journalEntryFor,
   journalFor,
   page as pageFor,
+  search,
   visiblePages,
 } from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
@@ -129,6 +131,17 @@ export class SessionManager {
   page(role: string, url: string): PageView | null {
     if (!this.isOpen) return null
     return pageFor(this.game!.pages, role, url, this.session!.state.fired)
+  }
+
+  /**
+   * Le faux Google : les résultats de cette saisie que ce rôle peut voir (module views).
+   * Chaque recherche est notée dans le journal du MJ (où bloquent les joueurs ?).
+   */
+  search(role: Role, tablette: string, query: string): ResultatRecherche[] {
+    if (!this.isOpen) return []
+    const results = search(this.game!.searches, this.game!.pages, query, role, this.session!.state.fired)
+    if (query.trim()) this.writeJournal('recherche', { de: tablette, saisie: query.trim(), resultats: results.length })
+    return results
   }
 
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */

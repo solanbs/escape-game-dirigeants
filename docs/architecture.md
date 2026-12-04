@@ -274,9 +274,12 @@ Le serveur filtre la page pour chaque rôle, retire les clés `visible`, et envo
 **Le faux Google est le seul moteur de recherche du jeu.** Les barres de recherche des autres sites (Facebook, articles…) sont décoratives. `search.yaml` associe des mots-clés à des résultats (`url`, titre, extrait), et le moteur côté serveur fonctionne ainsi :
 
 1. **Il normalise la saisie** : minuscules, sans accents, sans apostrophes ni tirets (`Prud'hommes` → `prudhommes`), ponctuation remplacée par des espaces, espaces multiples réduits.
-2. **Il compare la saisie à chaque mot-clé** : un mot-clé correspond si **tous ses mots** apparaissent dans la saisie, **dans n'importe quel ordre** et au milieu d'autres mots. « le procès de Carbona » correspond donc à `carbona proces`. Un mot-clé écrit entre `/…/` est une **expression régulière**, appliquée à la saisie normalisée, pour les variantes et fautes de frappe courantes (`/prud.?hom/`).
+2. **Il compare la saisie à chaque mot-clé** : un mot-clé correspond si **tous ses mots** apparaissent dans la saisie (mots entiers ; un pluriel en -s ou -x est accepté), **dans n'importe quel ordre** et au milieu d'autres mots. « le procès de Carbona » correspond donc à `carbona proces`. Un mot-clé écrit entre `/…/` est une **expression régulière**, appliquée à la saisie normalisée, pour les variantes et fautes de frappe courantes (`/prud.?hom/`) ; elle compte pour un mot.
 3. **Il garde la recherche la plus précise** : si plusieurs recherches correspondent, celle dont le mot-clé reconnu contient le plus de mots l'emporte ; en cas d'égalité, la première du fichier.
-4. **Il filtre les résultats** : un résultat n'est montré que si sa page est visible pour la tablette. Sans correspondance, « Aucun résultat ».
+4. **Il filtre les résultats** : un résultat n'est montré que si sa page est visible pour la tablette. Si aucun résultat de la recherche retenue n'est visible, il passe à la suivante (comme un vrai moteur, qui montre autre chose plutôt que rien). Sans correspondance, « Aucun résultat ».
+5. **Il note chaque recherche dans le journal du MJ** (type `recherche` : tablette, saisie, nombre de résultats) : le MJ voit où les joueurs cherchent et où ils bloquent.
+
+Le fichier est facultatif (sans lui, le faux Google ne trouve rien). Il est vérifié au chargement : une `url` qui n'est pas celle d'une page, ou une expression régulière invalide, rend le scénario invalide.
 
 Les mots-clés restent sur le serveur : la tablette envoie sa saisie (`search`) et reçoit seulement les résultats. La façon d'écrire les mots-clés est décrite dans [format_pages.md](./format_pages.md).
 
@@ -484,6 +487,7 @@ type JournalVue = { id: string; at: number; type: 'indice' | 'message' | 'scenar
 | `refus` | une action refusée (droits, partie pas lancée…) | `{ de, commande, message }` |
 | `session` | un changement de statut | `{ statut }` |
 | `mj` | un envoi d'indice | `{ texte }` (« indice alarme-1 → tous ») |
+| `recherche` | une recherche dans le faux Google | `{ de, saisie, resultats }` (`de` : la tablette, « ops-2 ») |
 | `scenario` | `journal:` sur un nœud | `{ texte }` |
 | `indice`, `message` | le MJ | `{ titre?, texte }`, `{ de?, texte }` |
 
@@ -578,7 +582,7 @@ Types dans `shared/src/protocol.ts`.
 | `cmd` | `{ node, input, payload? }` | `{ ok, message? }` |
 | `page:watch` | `{ url }` | `{ ok: true, page }` ou `{ ok: false }` |
 | `page:unwatch` | `{ url }` | — |
-| `search` | `{ query }` | `{ results }` |
+| `search` | `{ query }` : la saisie, telle quelle (200 caractères au plus) | `{ results }` : `{ url, title, snippet }[]`, seulement ceux que la tablette peut voir ; jamais les mots-clés |
 
 | Serveur → client | Contenu | Quand |
 |---|---|---|

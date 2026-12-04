@@ -23,7 +23,8 @@
 | Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
 | Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
 | Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
-| La recherche (faux Google) | ❌ étape 9 |
+| Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front lit encore `search.yaml` (à brancher sur `network/recherche.ts`) |
+| Raccordement IoT | ❌ étape 10 (responsable IoT) |
 
 **Commandes utiles**
 
@@ -44,6 +45,7 @@ npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
 npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
 npm run tablette -w @escape/server -- master123 --cmd mailDavid.send                 # envoyer une action
+npm run tablette -w @escape/server -- ops123 --search "le linkedin de david"         # chercher dans le faux Google
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
@@ -332,7 +334,7 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 9 : la recherche (le faux Google)
+### Étape 9 : la recherche (le faux Google) ✅ faite (serveur)
 
 **But** : le faux Google, **seul moteur de recherche du jeu**, répond à partir de `search.yaml`, sans que le joueur ait à taper exactement un mot-clé. Les règles du moteur sont dans architecture.md (section 5.3) ; la façon d'écrire les mots-clés dans [format_pages.md](./format_pages.md).
 
@@ -347,6 +349,21 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 - « carbona proces » l'emporte sur « carbona » quand les deux correspondent ;
 - un résultat dont la page n'est pas encore visible n'apparaît pas, puis apparaît après la sortie qui la débloque ;
 - une expression régulière invalide ou une `url` inconnue empêche le démarrage.
+
+**Fait**
+
+| Où | Ce qui a été fait |
+|---|---|
+| `scenario-loader` | `search.ts` : `search.yaml` (facultatif) lu et vérifié (forme, expressions régulières, `url` des pages) ; mots-clés normalisés ou compilés une fois ; `normalizeSearch`. |
+| `views` | `search(recherches, pages, saisie, rôle, fired)` : les règles ci-dessus, plus le pluriel en -s / -x et le repli sur la recherche suivante si aucun résultat n'est visible. |
+| `session` | `search(rôle, tablette, saisie)` ; chaque recherche notée dans le journal du MJ (type `recherche`). |
+| `connections` | `search` → `{ results }`, réponse directe. |
+| `shared` | `Recherche`, `ResultatRecherche`, `RechercheResult` ; type de journal `recherche`. |
+| scénarios | Démo : `search.yaml` et une page débloquée par l'alarme (`notice-supersecure.yml`). Le `search.yaml` de la red team est valide tel quel. |
+| front | `network/recherche.ts` → `state/recherche.ts` (`rechercher(saisie)`) ; les recherches dans le journal du MJ. |
+| outils | Fausse tablette : `--search "…"`. Contrôle Docker : saisie libre, page du master absente, page débloquée présente. |
+
+**Reste côté front (Joao)** : brancher `FakeGoogle.vue` sur `rechercher()` / `state/recherche.ts` et supprimer `client/src/data/recherches.ts` (qui lit `search.yaml` au build).
 
 ---
 

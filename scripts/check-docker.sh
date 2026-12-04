@@ -176,7 +176,16 @@ apres=$(grep -oE "rondeAgent\.elapse dans [0-9:]+" <<<"$(mj tableau)")
 contains "$(mj reprendre)" "partie reprise" || fail "le MJ n'arrive pas à reprendre la partie"
 ok "temps : compte à rebours lancé par le scénario, visible du MJ, figé pendant la pause"
 
-# 14. Aucune erreur dans les logs du serveur
+# 14. Le faux Google, côté serveur : une ops trouve le LinkedIn de David sans taper le
+#     mot-clé exact, ne trouve pas la note réservée au master, et la page débloquée par
+#     l'alarme (forcée au point 11) sort dans les résultats.
+tablet_search() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" --search "$1" 2>&1 || true; }
+contains "$(tablet_search "le LinkedIn de David Ecnasiol")" "1 résultat\(s\)" || fail "le faux Google ne trouve pas le LinkedIn de David"
+contains "$(tablet_search "carbona badge")" "0 résultat\(s\)" || fail "le faux Google montre à une ops une page réservée au master"
+contains "$(tablet_search "Super Secure")" "supersecure-alarmes.fr/archives/notices" || fail "le faux Google ne montre pas la page débloquée par l'alarme"
+ok "faux Google côté serveur (search) : saisie libre, résultats filtrés par rôle et par avancement"
+
+# 15. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi
