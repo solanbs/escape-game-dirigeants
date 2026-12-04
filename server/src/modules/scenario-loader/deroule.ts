@@ -9,8 +9,10 @@
  */
 import { join } from 'node:path'
 import { z } from 'zod'
+import type { PourJournal } from '@escape/shared'
 import type { ScenarioConfig } from './config.js'
 import { ScenarioError } from './errors.js'
+import { PourYamlSchema, rolesOf } from './journal.js'
 import { normalizeVisible, VisibleSchema, type VisibleCondition } from './visible.js'
 import { describeIssues, readYaml } from './yaml.js'
 
@@ -21,6 +23,8 @@ export type NodeDecl = {
   enabled?: boolean
   allow?: string[]
   visible?: VisibleCondition
+  /** Par sortie : l'entrée écrite dans le journal quand elle est déclenchée. */
+  journal?: Record<string, { texte: string; pour?: PourJournal; notifier: boolean }>
 }
 
 /** Le déroulé lu dans scenario.yaml. */
@@ -41,6 +45,13 @@ const NodeSchema = z
     enabled: z.boolean().optional(),
     allow: z.array(z.string().min(1)).min(1, 'allow ne peut pas être vide (l’enlever : personne ne peut agir)').optional(),
     visible: VisibleSchema.optional(),
+    /** sortie → entrée de journal (type « scenario »). Sans `pour` : MJ seul. */
+    journal: z
+      .record(
+        z.string(),
+        z.object({ texte: z.string().trim().min(1, 'texte vide'), pour: PourYamlSchema.optional(), notifier: z.boolean().default(false) }).strict(),
+      )
+      .optional(),
   })
   .strict()
 
@@ -82,12 +93,19 @@ export function loadDeroule(dir: string, config: ScenarioConfig): Deroule {
       }
     }
 
+    for (const [output, entry] of Object.entries(raw.journal ?? {})) {
+      for (const role of entry.pour ? rolesOf(entry.pour) : []) {
+        if (!roles.has(role)) unknownRole(`nodes.${id}.journal.${output}.pour`, role)
+      }
+    }
+
     nodes[id] = {
       type: raw.type,
       config: raw.config,
       ...(raw.enabled !== undefined && { enabled: raw.enabled }),
       ...(raw.allow && { allow: raw.allow }),
       ...(visible && { visible }),
+      ...(raw.journal && { journal: raw.journal }),
     }
   }
 
@@ -98,18 +116,11 @@ export function loadDeroule(dir: string, config: ScenarioConfig): Deroule {
 /**
  * Vérifications qui demandent le moteur, une fois le déroulé accepté :
  * - chaque `after` / `before` des nœuds cite une sortie qui existe ;
- * - chaque rôle cité dans la config d'un nœud (ex. destinataires) est défini.
+ * - chaque clé de `journal:` est une sortie du nœud.
  *
- * @param outputs        sorties déclarées par chaque nœud (Engine.outputs())
- * @param rolesInConfigs rôles cités dans la config de chaque nœud (Engine.rolesInConfigs())
+ * @param outputs sorties déclarées par chaque nœud (Engine.outputs())
  */
-export function checkDerouleReferences(
-  dir: string,
-  deroule: Deroule,
-  outputs: Record<string, readonly string[]>,
-  rolesInConfigs: Record<string, string[]>,
-  config: ScenarioConfig,
-): void {
+export function checkDerouleReferences(dir: string, deroule: Deroule, outputs: Record<string, readonly string[]>): void {
   const problems: string[] = []
 
   for (const [id, node] of Object.entries(deroule.nodes)) {
@@ -117,14 +128,9 @@ export function checkDerouleReferences(
       const problem = checkOutput(ref, outputs)
       if (problem) problems.push(`nodes.${id}.visible : ${problem}`)
     }
-  }
-
-  const roles = Object.keys(config.roles)
-  for (const [id, cited] of Object.entries(rolesInConfigs)) {
-    for (const role of cited) {
-      if (!roles.includes(role)) {
-        problems.push(`nodes.${id}.config : rôle inconnu « ${role} » (définis dans config.yaml : ${roles.join(', ')})`)
-      }
+    for (const output of Object.keys(node.journal ?? {})) {
+      const problem = checkOutput(`${id}.${output}`, outputs)
+      if (problem) problems.push(`nodes.${id}.journal : ${problem}`)
     }
   }
 

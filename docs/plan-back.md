@@ -9,7 +9,7 @@
 
 | Partie | État |
 |---|---|
-| Modules `timeline` (+ types de nœuds), `session`, `persistence` (en mémoire), `iot` | ✅ dans `server/src/modules/`, un `index.ts` chacun |
+| Modules `timeline` (+ types de nœuds), `session`, `persistence` (SQLite), `iot` | ✅ dans `server/src/modules/`, un `index.ts` chacun |
 | Moteur : nœuds, liens, droits (`allow`), garde-fous | ✅ testé |
 | Sessions : cycle de vie, id lisible, logs par session, reprise | ✅ testé |
 | IoT : adaptateur serveur + `iot-gateway` (devices factices) | ✅ testé, pas encore relié à la session |
@@ -21,7 +21,11 @@
 | Déroulé en YAML (`scenario.yaml`), configs des nœuds vérifiées, `visible` sur les nœuds, rôles libres (étape 5) | ✅ testé, démo et red team chargés |
 | Scénario Carbona (red team) : `config.yaml` (1 master, 4 ops), déroulé réduit au navigateur | ✅ ses 24 pages se lisent ; énigmes à écrire par l'équipe scénario |
 | Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
-| Journal et indices | ❌ étape 7 |
+| Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
+| Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
+| Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front lit encore `search.yaml` (à brancher sur `network/recherche.ts`) |
+| Raccordement IoT | ❌ étape 10 (responsable IoT) |
+| Sauvegarde SQLite : un redémarrage en pleine partie reprend tout, jetons des tablettes compris (étape 11) | ✅ testé, essayé dans Docker (`docker compose restart game`) |
 
 **Commandes utiles**
 
@@ -34,15 +38,19 @@ npm run mj -w @escape/server -- etat                  # faux MJ : état du back-
 npm run mj -w @escape/server -- charger demo "Les Requins"   # ouvrir une partie (affiche le code)
 npm run mj -w @escape/server -- lancer                # lancer (aussi : pause, reprendre, terminer)
 npm run mj -w @escape/server -- forcer alarmPanel.solved   # forcer une étape (ou noeud.entree=valeur)
-npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : tous les nœuds
+npm run mj -w @escape/server -- voir ops              # ce que voit une tablette ops ; « tableau » : nœuds, temps, indices, tablettes
+npm run mj -w @escape/server -- indice alarme-1 role:ops   # envoyer un indice préparé (ou : tous, tablette:ops-2)
+npm run mj -w @escape/server -- message "Plus que 10 minutes" tablette:ops-2   # un message écrit à la main
+npm run mj -w @escape/server -- journal               # tout le journal de la partie
 npm run tablette -w @escape/server -- ops123 --code K7QX   # une fausse tablette (code DEMO par défaut)
 npm run tablette -w @escape/server -- --token <jeton>  # reconnexion avec un jeton
 npm run tablette -w @escape/server -- ops123 --page linkedin.com/in/david-ecnasiol   # regarder une page (et ses mises à jour)
 npm run tablette -w @escape/server -- master123 --cmd mailDavid.send                 # envoyer une action
+npm run tablette -w @escape/server -- ops123 --search "le linkedin de david"         # chercher dans le faux Google
 npm run check && npm run check:docker                  # avant chaque push (CLAUDE.md, section 7)
 ```
 
-**Encore provisoire dans le code** : les jetons de reconnexion gardés en mémoire (perdus au redémarrage du serveur, sauvegardés à l'étape 11), les valeurs IoT temporaires de `index.ts` (étape 10), les anciens types de `shared/src/index.ts` (étape 12).
+**Encore provisoire dans le code** : les valeurs IoT temporaires de `index.ts` (étape 10). Les comptes du MJ (jetons du back-office) restent en mémoire : après un redémarrage, le MJ se reconnecte avec son mot de passe.
 
 ---
 
@@ -266,44 +274,68 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 7 : le journal et les indices
+### Étape 7 : le journal et les indices ✅ faite (serveur et back-office)
 
 **But** : un journal unique (architecture.md, section 7). Le moteur y écrit tout (MJ seul), le scénario y écrit via `journal:`, le MJ y envoie des indices ; chaque joueur voit sa partie dans sa fenêtre Journal.
 
-| Où | Ce qu'on ajoute |
-|---|---|
-| `shared/` | `JournalEntry` et la forme de chaque type d'entrée (`shared/src/journal/`). |
-| `timeline` | La propriété commune `journal:` : quand une sortie listée est déclenchée, effet `journal`. Le nœud `Notify` et l'effet `notify` disparaissent. |
-| `session` | Une seule façon d'écrire une entrée (signal, statut, refus, scénario, indice) ; les entrées du moteur n'ont pas de `pour`. |
-| `persistence` | `appendJournal` à la place de `appendTrace`. |
-| `views` | `journalFor(entrées, rôle, tablette)`. |
-| `scenario-loader` | Lire `indices/*.yml` ; vérifier `journal:` et les indices (type, rôles, sorties citées dans `utile`). |
-| `backoffice` | `indice(…)` : indice préparé (éventuellement modifié) ou écrit à la main ; vérifier type et destinataires ; calculer `utile`. |
-| `connections` | `journal` à la connexion ; `journal:add` aux seules tablettes concernées (rôle ou tablette précise, retrouvée par son jeton) ; `bo:indice` arrive par le back-office (réservé au MJ). |
+```
+ joueur / MJ / IoT ──► session ──► writeJournal(entrée) ──► persistence (appendJournal)
+                                         │
+                                         ├──► connections : journal:add, seulement aux tablettes visées par `pour`
+                                         └──► backoffice  : bo:journal:add (le MJ voit tout)
+ MJ ── bo:indice ──► backoffice (forme) ──► session.sendHint (indice, contenu, rôles, tablette) ──► writeJournal
+```
 
-**Terminé quand**
-- le bon code d'alarme écrit « Alarme désactivée à … » chez le master et les ops, affiché à l'écran ; une entrée `notifier: false` n'apparaît que dans le journal ;
-- le MJ envoie un indice à tous, puis à une seule tablette : seules les bonnes tablettes le reçoivent ; un message écrit à la main arrive de la même façon ;
-- une tablette qui redémarre retrouve tout son journal ;
-- signaux, pause et refus sont dans le journal du MJ, jamais chez les joueurs.
+| Où | Ce qui a été fait |
+|---|---|
+| `shared` | `shared/src/journal/` : `JournalEntry`, `JournalVue`, `PourJournal`, la forme de chaque type (`IndiceData`, `MessageData`, `ScenarioData`, `JournalMJData`). `Welcome.tablette`, `BackofficeState.tablettes`, `TableauDeBord.indices`, `EnvoyerIndice`. |
+| `timeline` | La propriété commune `journal:` : quand une sortie listée est déclenchée (même forcée), effet `journal`. Le nœud `Notify` et l'effet `notify` ont disparu. |
+| `scenario-loader` | `journal:` vérifié (texte, rôles de `pour`, clés = sorties du nœud) ; `indices/*.yml` lus et vérifiés (forme de `data` selon le type, rôles, `utile`, id en double). |
+| `session` | `writeJournal`, seule façon d'écrire (ids `j-1`, `j-2`…, `{heure}` remplacé) : une entrée `signal` par action (avec sa trace), `refus`, `session` (statut), `scenario` ; `sendHint` (indice préparé modifiable, ou écrit à la main ; tout est vérifié) + une entrée `mj` qui trace l'envoi ; `journal()`, `journalFor(rôle, tablette)` ; indices et `utile` dans le tableau de bord. |
+| `persistence` | `appendJournal`, `journal(sessionId)`. |
+| `views` | `journalFor` et `journalEntryFor` : filtre par `pour`, retire `pour`. |
+| `connections` | Un identifiant stable par tablette (« ops-2 »), gardé avec son jeton ; `journal` à chaque connexion ; `journal:add` aux seules tablettes concernées ; `tablettes()`. |
+| `backoffice` | `bo:indice` (namespace du MJ : une tablette joueur ne peut pas l'envoyer) ; `bo:journal`, `bo:journal:add` ; `tablettes` dans `bo:etat`. |
+| scénarios | Démo : l'alarme écrit « Alarme désactivée à {heure}… » via `journal:` ; `indices/alarme.yml`, `indices/fin.yml`. Gabarits : `journal:` dans `templates/scenario.yaml`, `templates/indices.yml`. |
+| front | Back-office : `components/JournalMJ.vue` (indices préparés, message libre, journal complet). Tablettes : `network/journal.ts` → `state/journal.ts` (`entrees`, `notifications`), `connexion.tablette`. |
+| outils | Fausse tablette : affiche `journal` et `journal:add`. Faux MJ : `indice`, `message`, `journal`. Contrôle Docker : l'ops retrouve l'annonce de l'alarme, reçoit l'indice du MJ en direct, et ne voit jamais les signaux. |
+
+**Constaté** : le bon code d'alarme (ou le MJ qui la force) écrit « Alarme désactivée à … » chez le master et les ops ; un indice envoyé à une tablette n'arrive qu'à elle ; une tablette qui revient avec son jeton retrouve son journal ; signaux, refus et statut restent chez le MJ.
+
+**Reste côté front (Joao)** : la fenêtre Journal des tablettes (un template par type : `indice`, `message`, `scenario`), lue dans `state/journal.ts`, et l'affichage à l'écran des `notifications` (fermées avec `fermerNotification(id)`).
 
 ---
 
-### Étape 8 : le temps
+### Étape 8 : le temps ✅ faite (serveur et back-office)
 
 **But** : le scénario peut attendre ou compter à rebours (par exemple, « l'agent de sécurité arrive 15 minutes après le déclenchement de l'alarme »).
 
-| Où | Ce qu'on ajoute |
-|---|---|
-| `timeline/nodes` | `Timer` (entrées `start`, `stop` ; sortie `elapsed`) et `Delay`. Ils produisent un effet `schedule` ; la timeline n'appelle jamais `setTimeout`. |
-| `session` | Programmer les délais demandés, réinjecter l'action à l'expiration (acteur `timer`), les suspendre pendant la pause, les reprendre après un redémarrage. |
-| `backoffice` | Le temps restant de chaque compte à rebours dans le tableau de bord. |
+```
+ Timer.start ──► ctx.schedule('elapse', 15 min) ──► état : wakeups [{ rondeAgent.elapse à 15:00 de jeu }]
+                                                          │  (sauvegardé avec la partie)
+ session : après chaque changement, un setTimeout par réveil, seulement pendant `running`
+                                                          │
+ 15:00 de jeu ──► dispatch({ rondeAgent.elapse, from: timer }) ──► elapsed ──► liens, journal, vues…
+```
 
-**Terminé quand** : un `Timer` de démonstration déclenche sa sortie au bon moment ; la pause le suspend ; tests avec une horloge simulée (sans attendre réellement).
+| Où | Ce qui a été fait |
+|---|---|
+| `timeline` | Pas d'effet `schedule` finalement : les réveils sont **dans l'état** (`wakeups`), ce qui les sauvegarde avec la partie. `ctx.now`, `ctx.schedule`, `ctx.cancel` ; `wakeups` d'un type (entrées interdites aux joueurs) ; `at` d'une action ; vue calculée avec une `ViewClock`. |
+| `timeline/nodes` | `Timer` (`start`, `stop` ; `elapsed` ; vue `{ titre, etat, finMs \| restantMs }`) et `Delay` (`in`, `cancel` ; `out`, avec la valeur reçue). Durées : `90`, `90s`, `15min`, `1h30`… |
+| `session` | L'horloge de jeu (`clock`, pauses exclues, sauvegardée) ; un vrai minuteur par réveil pendant `running`, désarmé en pause, réarmé à la reprise et au redémarrage ; le réveil entre par `dispatch` (acteur `timer`, tracé dans le journal du MJ). |
+| `backoffice` | `tempsDeJeuMs` et `minuteurs` dans le tableau de bord ; « ⚡ maintenant » pour faire sonner un compte à rebours. |
+| `shared` | `Welcome.heureServeur`, `TableauDeBord.tempsDeJeuMs`, `MinuteurMJ`. |
+| scénarios | Démo : `rondeAgent`, 15 min après l'alarme, visible du master et des ops, annonce dans le journal à la fin. Gabarit : `Timer` et `Delay` dans `templates/scenario.yaml`. |
+| front | Back-office : bloc « Temps de jeu » du tableau de bord. Tablettes : `connexion.decalageServeurMs` pour décompter un `Timer`. |
+| outils | Faux MJ : `tableau` affiche le temps de jeu et les minuteurs. Contrôle Docker : la ronde démarre avec l'alarme et reste figée pendant la pause. |
+
+**Constaté** (tests avec horloge simulée) : le `Timer` sonne à la milliseconde près, sans action de personne ; une pause de 60 min ne le fait pas avancer ; il reprend là où il en était ; il est réarmé après un redémarrage ; un joueur ne peut pas le faire sonner ; le MJ peut.
+
+**Reste côté front (Joao)** : afficher un `Timer` de la vue (`finMs` → décompte local avec `connexion.decalageServeurMs` ; `restantMs` figé en pause).
 
 ---
 
-### Étape 9 : la recherche (le faux Google)
+### Étape 9 : la recherche (le faux Google) ✅ faite (serveur)
 
 **But** : le faux Google, **seul moteur de recherche du jeu**, répond à partir de `search.yaml`, sans que le joueur ait à taper exactement un mot-clé. Les règles du moteur sont dans architecture.md (section 5.3) ; la façon d'écrire les mots-clés dans [format_pages.md](./format_pages.md).
 
@@ -318,6 +350,21 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 - « carbona proces » l'emporte sur « carbona » quand les deux correspondent ;
 - un résultat dont la page n'est pas encore visible n'apparaît pas, puis apparaît après la sortie qui la débloque ;
 - une expression régulière invalide ou une `url` inconnue empêche le démarrage.
+
+**Fait**
+
+| Où | Ce qui a été fait |
+|---|---|
+| `scenario-loader` | `search.ts` : `search.yaml` (facultatif) lu et vérifié (forme, expressions régulières, `url` des pages) ; mots-clés normalisés ou compilés une fois ; `normalizeSearch`. |
+| `views` | `search(recherches, pages, saisie, rôle, fired)` : les règles ci-dessus, plus le pluriel en -s / -x et le repli sur la recherche suivante si aucun résultat n'est visible. |
+| `session` | `search(rôle, tablette, saisie)` ; chaque recherche notée dans le journal du MJ (type `recherche`). |
+| `connections` | `search` → `{ results }`, réponse directe. |
+| `shared` | `Recherche`, `ResultatRecherche`, `RechercheResult` ; type de journal `recherche`. |
+| scénarios | Démo : `search.yaml` et une page débloquée par l'alarme (`notice-supersecure.yml`). Le `search.yaml` de la red team est valide tel quel. |
+| front | `network/recherche.ts` → `state/recherche.ts` (`rechercher(saisie)`) ; les recherches dans le journal du MJ. |
+| outils | Fausse tablette : `--search "…"`. Contrôle Docker : saisie libre, page du master absente, page débloquée présente. |
+
+**Reste côté front (Joao)** : brancher `FakeGoogle.vue` sur `rechercher()` / `state/recherche.ts` et supprimer `client/src/data/recherches.ts` (qui lit `search.yaml` au build).
 
 ---
 
@@ -335,25 +382,32 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 ---
 
-### Étape 11 : la sauvegarde SQLite
+### Étape 11 : la sauvegarde SQLite ✅ faite
 
 **But** : un redémarrage du serveur en pleine partie ne perd rien.
 
-| Où | Ce qu'on ajoute |
+| Où | Ce qui a été fait |
 |---|---|
-| `persistence` | `SqliteSessionRepo` (même interface que le repo en mémoire) : tables `sessions` et `journal`, dans `./data`. |
-| `index.ts` | Utiliser SQLite à la place de la mémoire. |
+| `persistence` | `SqliteSessionRepo` avec `node:sqlite` (intégré à Node 22, aucune dépendance native à compiler dans l'image) : tables `sessions` (la session en JSON, horloge et réveils compris), `journal`, `tablets` (jetons) ; WAL. Le dépôt en mémoire garde la même interface, pour les tests. |
+| `session` | `tablets()` / `recordTablet()` : les jetons passent par la session, jamais par `SessionInfo` (qui part vers les tablettes). Id de session unique (`-2`, `-3`… si la même équipe rejoue dans la minute). |
+| `connections` | Les places partent des tablettes sauvegardées (`createSeats(config, { known, onNew })`) : même jeton, même rôle, même identifiant après un redémarrage. |
+| `index.ts` | SQLite dans `data/sessions.sqlite` (`SESSIONS_DB` pour un autre fichier, `:memory:` pour ne rien garder) ; fermé proprement à l'arrêt. |
+| Docker | `SESSIONS_DB` transmis par `docker-compose.yml` ; le contrôle utilise une base jetable dans le conteneur et vérifie un `docker compose restart game` en pleine partie. |
+
+**Constaté** : même contrat testé sur les deux dépôts ; un « serveur » arrêté puis relancé sur le même fichier reprend la partie, l'avancement, le journal de chaque tablette, le compte à rebours (avec le temps qui restait), et les tablettes reviennent avec leur jeton (une nouvelle ops reçoit le numéro suivant).
+
+À savoir : Node affiche un avertissement « SQLite is an experimental feature » au démarrage. Il est sans conséquence.
 
 **Terminé quand** : on redémarre le serveur en pleine partie ; la session, l'état, le journal et les comptes à rebours reprennent ; les tablettes se reconnectent avec leur jeton (les jetons sont donc sauvegardés eux aussi).
 
 ---
 
-### Étape 12 : finitions
+### Étape 12 : finitions *(en partie faite ; la fin attend les étapes 10 et le vrai scénario)*
 
 **But** : plus rien de provisoire dans le back.
 
-- Retirer les anciens types de `shared/src/index.ts` (`AnswerRequest`, `PUZZLE_SOLVED`…), une fois le front branché sur le nouveau protocole.
-- Vérifier automatiquement les règles d'import entre modules (dependency-cruiser ou ESLint).
-- Relire [architecture.md](./architecture.md) et ce plan pour qu'ils décrivent exactement le code.
+- ✅ Anciens types retirés de `shared/src/index.ts` (`Team`, `AnswerRequest`, `SOCKET_EVENTS`, `PUZZLE_SOLVED`…) : plus personne ne les utilisait.
+- ✅ Règles vérifiées automatiquement, sans dépendance de plus (`server/test/architecture.test.ts`, lancé par `npm test`) : un module n'en importe un autre que par son `index.ts` ; la timeline est pure (ni entrée/sortie, ni minuteur, ni `Date`, ni autre module) ; pas de `console.log` dans `server/src` ; le serveur n'importe rien du front ni du gateway.
+- Relire [architecture.md](./architecture.md) et ce plan pour qu'ils décrivent exactement le code : fait au fil des étapes 7 à 11, à refaire après l'étape 10.
 
 **Terminé quand** : le back fait tourner le vrai scénario Carbona Racing Team de bout en bout, avec les tablettes, le MJ et le matériel.

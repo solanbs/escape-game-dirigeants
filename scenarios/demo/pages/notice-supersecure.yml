@@ -1,0 +1,16 @@
+# Scénario de démonstration du back : une page qui n'existe pour les joueurs
+# (navigation ET faux Google) qu'une fois l'alarme coupée.
+
+url: supersecure-alarmes.fr/archives/notices
+template: Article
+visible: { roles: [master, ops], after: alarmPanel.solved }
+onglet:
+  icone: "📄"
+
+data:
+  site:
+    nom: SuperSecure Alarmes
+  titre: Archives des notices
+  corps:
+    - type: paragraphe
+      texte: Notices de mise en service des anciens boîtiers, conservées pour nos installateurs.

@@ -123,8 +123,8 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
 
     if (input.from.kind === 'player') {
       const allowed = c.def.allow?.includes(input.from.role) ?? false
-      // Un joueur ne peut jamais activer/désactiver un nœud lui-même.
-      if (!allowed || BUILTIN_INPUTS.includes(input.input)) {
+      // Un joueur ne peut jamais activer/désactiver un nœud lui-même, ni le réveiller.
+      if (!allowed || BUILTIN_INPUTS.includes(input.input) || c.type.wakeups?.includes(input.input)) {
         return { ok: false, message: 'Action non autorisée' }
       }
     }
@@ -139,6 +139,7 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
   function deliver(
     state: EngineState,
     item: EngineInput,
+    now: number,
     queue: EngineInput[],
     effects: Effect[],
     trace: TraceEntry[],
@@ -170,15 +171,27 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       config: c.def.config,
       state: rt.data,
       from: item.from,
+      now,
       emit(output, payload) {
         if (!c.type.outputs.includes(output)) {
           throw new Error(`${item.node} (${c.type.name}) émet une sortie non déclarée : ${output}`)
         }
         trace.push({ kind: 'output', node: item.node, output })
-        propagate(state, item.node, output, payload, queue)
+        propagate(state, item.node, output, payload, queue, effects)
       },
       effect(effect) {
         effects.push(effect)
+      },
+      schedule(input, delayMs) {
+        if (!c.type.wakeups?.includes(input)) {
+          throw new Error(`${item.node} (${c.type.name}) demande un réveil sur une entrée non déclarée dans wakeups : ${input}`)
+        }
+        unschedule(state, item.node, input)
+        state.wakeups.push({ node: item.node, input, at: now + Math.max(0, delayMs) })
+        state.wakeups.sort((a, b) => a.at - b.at)
+      },
+      cancel(input) {
+        unschedule(state, item.node, input)
       },
     }
 
@@ -188,31 +201,40 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
     return result
   }
 
-  /** Une sortie déclenchée : elle entre dans `fired`, et les entrées branchées dessus sont mises en file. */
-  function propagate(state: EngineState, node: string, output: string, payload: unknown, queue: EngineInput[]) {
+  /**
+   * Une sortie déclenchée : elle entre dans `fired`, son entrée `journal:` éventuelle
+   * devient un effet, et les entrées branchées dessus sont mises en file.
+   */
+  function propagate(state: EngineState, node: string, output: string, payload: unknown, queue: EngineInput[], effects: Effect[]) {
     const link = `${node}.${output}`
     if (!state.fired.includes(link)) state.fired.push(link)
+    const journal = compiled.get(node)?.def.journal?.[output]
+    if (journal) effects.push({ type: 'journal', node, output, ...journal })
     for (const target of linksFrom.get(link) ?? []) {
       queue.push({ ...target, payload, from: { kind: 'link', from: link } })
     }
   }
 
-  /** Suit les liens jusqu'à ce que plus rien ne bouge (FIFO). */
-  function drain(state: EngineState, queue: EngineInput[], effects: Effect[], trace: TraceEntry[]) {
+  /** Suit les liens jusqu'à ce que plus rien ne bouge (FIFO). Toute la chaîne a l'heure de l'action. */
+  function drain(state: EngineState, now: number, queue: EngineInput[], effects: Effect[], trace: TraceEntry[]) {
     let signals = 1
     while (queue.length > 0) {
       if (++signals > MAX_SIGNALS) {
         throw new Error(`Plus de ${MAX_SIGNALS} signaux pour une seule action : boucle dans les liens ?`)
       }
-      deliver(state, queue.shift()!, queue, effects, trace)
+      deliver(state, queue.shift()!, now, queue, effects, trace)
     }
+  }
+
+  function unschedule(state: EngineState, node: string, input: string) {
+    state.wakeups = state.wakeups.filter((w) => !(w.node === node && w.input === input))
   }
 
   return {
     scenario,
 
     init() {
-      const state: EngineState = { nodes: {}, fired: [] }
+      const state: EngineState = { nodes: {}, fired: [], wakeups: [] }
       for (const [id, c] of compiled) {
         state.nodes[id] = { enabled: c.def.enabled ?? true, data: c.type.init(c.def.config) }
       }
@@ -225,19 +247,28 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
 
       // On travaille sur une copie : l'état reçu n'est jamais modifié.
       const next = structuredClone(state)
+      const now = input.at ?? 0
+
+      // Un réveil : il est consommé ; s'il a été annulé entre-temps, il ne se passe rien.
+      if (input.from.kind === 'timer') {
+        const wakeup = next.wakeups.find((w) => w.node === input.node && w.input === input.input)
+        if (!wakeup) return { state, effects: [], trace: [], result: { ok: false, message: 'Réveil annulé' } }
+        unschedule(next, input.node, input.input)
+      }
+
       const effects: Effect[] = []
       const trace: TraceEntry[] = []
       const queue: EngineInput[] = []
 
       // L'entrée initiale : sa réponse est renvoyée à l'émetteur.
-      const result = deliver(next, input, queue, effects, trace) ?? { ok: true }
+      const result = deliver(next, input, now, queue, effects, trace) ?? { ok: true }
 
       // Puis on suit les liens jusqu'à ce que plus rien ne bouge.
-      drain(next, queue, effects, trace)
+      drain(next, now, queue, effects, trace)
       return { state: next, effects, trace, result }
     },
 
-    fire(state, node, output, from): RunResult {
+    fire(state, node, output, from, at = 0): RunResult {
       const c = compiled.get(node)
       if (!c) return { state, effects: [], trace: [], result: { ok: false, message: `Nœud inconnu : ${node}` } }
       if (!c.type.outputs.includes(output)) {
@@ -248,17 +279,17 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       const effects: Effect[] = []
       const trace: TraceEntry[] = [{ kind: 'forced', node, output, from: describeActor(from) }]
       const queue: EngineInput[] = []
-      propagate(next, node, output, undefined, queue)
-      drain(next, queue, effects, trace)
+      propagate(next, node, output, undefined, queue, effects)
+      drain(next, at, queue, effects, trace)
       return { state: next, effects, trace, result: { ok: true, message: `${node}.${output} déclenchée` } }
     },
 
-    view(state, canSee): NodeView[] {
+    view(state, canSee, clock = { now: 0, toServerTime: () => null }): NodeView[] {
       const views: NodeView[] = []
       for (const [id, c] of compiled) {
         const rt = state.nodes[id]
         if (!rt || !rt.enabled || !c.type.view || !canSee(c.def)) continue
-        views.push({ id, type: c.type.name, enabled: true, data: c.type.view(rt.data, c.def.config) })
+        views.push({ id, type: c.type.name, enabled: true, data: c.type.view(rt.data, c.def.config, clock) })
       }
       return views
     },
@@ -276,10 +307,6 @@ export function createEngine(scenario: Scenario, registry: Registry): Engine {
       return Object.fromEntries(
         [...compiled].map(([id, c]) => [id, { inputs: [...Object.keys(c.handlers), ...BUILTIN_INPUTS], outputs: c.type.outputs }]),
       )
-    },
-
-    rolesInConfigs() {
-      return Object.fromEntries([...compiled].map(([id, c]) => [id, c.type.roles?.(c.def.config) ?? []]))
     },
 
     outputs() {

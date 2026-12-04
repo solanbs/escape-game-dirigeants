@@ -1,5 +1,5 @@
-import type { TraceEntry } from '../timeline/index.js'
-import type { Session, SessionRepo } from '../session/index.js'
+import type { JournalEntry } from '@escape/shared'
+import type { Session, SessionRepo, TabletRecord } from '../session/index.js'
 
 /**
  * Stockage en mémoire : perdu au redémarrage.
@@ -7,7 +7,8 @@ import type { Session, SessionRepo } from '../session/index.js'
  */
 export class MemorySessionRepo implements SessionRepo {
   readonly sessions = new Map<string, Session>()
-  readonly journal = new Map<string, { at: number; entry: TraceEntry }[]>()
+  readonly journals = new Map<string, JournalEntry[]>()
+  readonly tabletsBySession = new Map<string, TabletRecord[]>()
 
   loadActive(): Session | null {
     for (const session of this.sessions.values()) {
@@ -16,13 +17,31 @@ export class MemorySessionRepo implements SessionRepo {
     return null
   }
 
+  exists(sessionId: string): boolean {
+    return this.sessions.has(sessionId)
+  }
+
   save(session: Session): void {
     this.sessions.set(session.id, structuredClone(session))
   }
 
-  appendTrace(sessionId: string, at: number, trace: TraceEntry[]): void {
-    const list = this.journal.get(sessionId) ?? []
-    for (const entry of trace) list.push({ at, entry })
-    this.journal.set(sessionId, list)
+  appendJournal(sessionId: string, entry: JournalEntry): void {
+    const list = this.journals.get(sessionId) ?? []
+    list.push(structuredClone(entry))
+    this.journals.set(sessionId, list)
+  }
+
+  journal(sessionId: string): JournalEntry[] {
+    return structuredClone(this.journals.get(sessionId) ?? [])
+  }
+
+  addTablet(sessionId: string, tablet: TabletRecord): void {
+    const list = this.tabletsBySession.get(sessionId) ?? []
+    list.push({ ...tablet })
+    this.tabletsBySession.set(sessionId, list)
+  }
+
+  tablets(sessionId: string): TabletRecord[] {
+    return structuredClone(this.tabletsBySession.get(sessionId) ?? [])
   }
 }

@@ -256,43 +256,40 @@ export type ScenarioData = { texte: string }
         │
         │  network/ envoie 'bo:indice'
         ▼
- ──────────────────────────► ② connections
-   { indice: 'alarme-1',        la connexion est-elle celle du MJ ?
-     pour: { tous: true },        non → refus « Action non autorisée »
-     notifier: true,              oui → on continue
-     data: { texte: "…" } }
+ ──────────────────────────► ② backoffice (namespace /backoffice)
+   { indice: 'alarme-1',        seul le MJ authentifié y est connecté : une tablette
+     pour: { tous: true },        joueur ne peut pas envoyer 'bo:indice'
+     notifier: true,              vérifie la FORME de la demande (zod)
+     data: { texte: "…" } }       transmet à la session, avec les tablettes de la partie
                                        │
                                        ▼
-                              ③ session
-                                 transmet au module backoffice, avec ce dont il a besoin
-                                 (indices chargés, rôles de config.yaml, tablettes connectées)
-                                       │
-                                       ▼
-                              ④ backoffice
-                                 retrouve « alarme-1 », applique les modifications du MJ
-                                 vérifie : le type existe ? les destinataires existent ?
+                              ③ session.sendHint
+                                 retrouve « alarme-1 » (indices chargés avec le scénario),
+                                 applique les modifications du MJ
+                                 vérifie : le contenu correspond au type ? les rôles
+                                 (config.yaml) et la tablette existent ?
                                  construit l'entrée :
                                    { type: 'indice', data: { titre, texte }, pour, notifier }
                                        │
                                        ▼
-                              ⑤ session (suite)
+                              ④ session (suite)
                                  écrit l'entrée dans le journal
-                                 écrit aussi « MJ → indice alarme-1 → tous » (sans « pour » → MJ seul)
+                                 écrit aussi « indice alarme-1 → tous » (type mj, sans « pour » → MJ seul)
                                  persistence : sauvegarde le journal
                                  la TIMELINE N'EST PAS TOUCHÉE : un indice ne change pas le déroulé
                                        │
                                        ▼
-                              ⑥ connections
+                              ⑤ connections                          (et backoffice : bo:journal:add)
                                  « tous »      → toutes les tablettes joueurs
                                  « rôle X »    → les tablettes du rôle X
-                                 « tablette »  → la connexion de cette tablette (retrouvée par son jeton)
+                                 « tablette »  → la tablette de cet identifiant (« ops-2 », lié à son jeton)
                                        │
- ◄──── réponse : « envoyé à 4 tablettes » ───────┤───────────────────────────────────────► ⑦ 'journal:add'
+ ◄──── réponse : « envoyé à 4 tablettes » ───────┤───────────────────────────────────────► ⑥ 'journal:add'
                                                                                             { type: 'indice',
                                                                                               notifier: true, data }
                                                                                                   │
                                                                                                   ▼
-                                                                                         ⑧ network/ → state/
+                                                                                         ⑦ network/ → state/
                                                                                             template « indice »
                                                                                             affiché à l'écran
                                                                                             et dans le Journal
@@ -309,7 +306,7 @@ export type ScenarioData = { texte: string }
 ```jsonc
 // ① console MJ → serveur : un indice préparé, modifié
 "bo:indice" { "indice": "alarme-1",
-              "pour": { "tous": true },                // ou { "roles": ["ops"] } ou { "tablette": "<id>" }
+              "pour": { "tous": true },                // ou { "roles": ["ops"] } ou { "tablette": "ops-2" }
               "notifier": true,
               "data": { "texte": "Les codes d'usine sont dans le guide de mise en service. Cherchez SuperSecure." } }
 
@@ -318,9 +315,9 @@ export type ScenarioData = { texte: string }
               "data": { "de": "Le commanditaire", "texte": "Vous avez 10 minutes avant l'arrivée de l'agent." } }
 
 // réponse directe au MJ
-{ "ok": true, "message": "Envoyé à 4 tablettes" }
+{ "ok": true, "message": "indice alarme-1 envoyé à 4 tablette(s) connectée(s)" }
 
-// ⑦ serveur → tablettes visées
+// ⑥ serveur → tablettes visées
 "journal:add" { "id": "j-57", "at": 1795788951938, "type": "indice", "notifier": true,
                 "data": { "titre": "Une marque, un boîtier…", "texte": "Les codes d'usine sont dans le guide…" } }
 
@@ -336,8 +333,8 @@ export type ScenarioData = { texte: string }
 | front fenêtre Journal + `journal/` | un template par type d'entrée (`indice`, `message`, `scenario`), choisi par un registre, comme pour les pages ; affichage à l'écran si `notifier` | front |
 | `scenario-loader` | lire `indices/*.yml` ; vérifier le type, les rôles de `pour`, les sorties citées dans `utile` | 7 |
 | `connections` | livrer l'indice (`bo:indice` arrive par le back-office, réservé au MJ) ; livrer à tous, à un rôle ou à une tablette précise ; envoyer le journal complet à la (re)connexion | 7 |
-| `session` | transmettre à `backoffice` ; écrire dans le journal ; sauvegarder | 7 |
-| `backoffice` | retrouver l'indice, appliquer les modifications, vérifier type et destinataires, construire l'entrée ; calculer `utile` pour la console | 6, 7 |
+| `session` | `sendHint` : retrouver l'indice, appliquer les modifications, vérifier contenu et destinataires, écrire dans le journal (et la trace MJ) ; calculer `utile` pour la console | 7 |
+| `backoffice` | recevoir `bo:indice` (namespace du MJ seul), en vérifier la forme, transmettre à la session avec la liste des tablettes ; envoyer le journal complet au MJ | 6, 7 |
 | `views` | filtrer le journal pour chaque tablette (`journalFor`) ; évaluer `utile` (même fonction que `visible`) | 7 |
 | `timeline` | **rien** : un indice ne change pas le déroulé | — |
 | `persistence` | sauvegarder le journal avec la session | 7 |

@@ -29,7 +29,7 @@ La documentation est dans `docs/` (index : `docs/README.md`). À lire selon ce q
 ## 3. Les décisions qui ne se discutent pas sans l'utilisateur
 
 1. **Le serveur fait autorité.** Les tablettes envoient des commandes ; le serveur vérifie tout et renvoie l'état. Cacher un bouton ne protège rien : des joueurs ouvriront les outils de développement.
-2. **Aucune solution ni aucun contenu de jeu dans le code du front.** Tout ce qui est dans le JS est lisible par les joueurs. Le contenu vit dans les YAML, lus par le serveur, qui n'envoie que ce que chaque tablette a le droit de voir. *(Exception provisoire et assumée : le front lit encore `search.yaml` au build pour le faux Google, cf. `client/src/data/recherches.ts`, jusqu'à l'étape 9 du back. Les pages, elles, viennent du serveur. Ne pas étendre cette exception.)*
+2. **Aucune solution ni aucun contenu de jeu dans le code du front.** Tout ce qui est dans le JS est lisible par les joueurs. Le contenu vit dans les YAML, lus par le serveur, qui n'envoie que ce que chaque tablette a le droit de voir. *(Exception provisoire et assumée : le front lit encore `search.yaml` au build pour le faux Google, cf. `client/src/data/recherches.ts`, à remplacer par `network/recherche.ts` maintenant que l'étape 9 du back est faite. Les pages, elles, viennent du serveur. Ne pas étendre cette exception.)*
 3. **Le moteur prend en entrée un dossier de scénario** : `scenario.yaml` (nœuds + liens), `pages/`, `indices/`, `search.yaml`, `config.yaml` (rôles, mots de passe, nombre de joueurs). La config technique (port, mot de passe du MJ, jeton IoT) est dans `.env`.
 4. **Les rôles sont définis dans `config.yaml`.** Le code n'en connaît aucun.
 5. **Le MJ n'est pas un rôle** : c'est un acteur privilégié, géré uniquement par le module `backoffice`, avec son propre portail (`/backoffice`). C'est lui qui ouvre une partie en chargeant un scénario ; les joueurs la rejoignent avec son **code de 4 caractères** et le mot de passe de leur rôle (`config.yaml`). Il voit tout, peut tout déclencher, et n'apparaît dans **aucun** fichier du scénario (jamais dans `visible`, `allow`, `pour`).
@@ -126,6 +126,10 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - qu'une tablette reçoit les pages de son rôle, et pas celles d'un autre rôle ;
    - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
    - que les vues sont poussées : quand le MJ force une étape, la vue du master change sans action du joueur ;
+   - que le journal marche : une ops retrouve l'annonce du scénario, reçoit en direct un indice du MJ, et ne voit jamais la mécanique du jeu ;
+   - que le temps marche : un compte à rebours lancé par le scénario est visible du MJ et s'arrête pendant la pause ;
+   - que le faux Google répond côté serveur, sans exiger le mot-clé exact, avec seulement les résultats permis à la tablette ;
+   - qu'un redémarrage du serveur en pleine partie ne perd rien (partie, avancement, compte à rebours, jeton d'une tablette) ;
    - qu'il n'y a aucune erreur dans les logs du serveur.
 
    Si une fonctionnalité importante est ajoutée, **ajouter sa vérification** dans `scripts/check-docker.sh`.

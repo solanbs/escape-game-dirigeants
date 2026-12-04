@@ -22,11 +22,14 @@
  *   - quand le MJ termine la partie, le serveur envoie `partie:terminee` : retour
  *     à l'écran de connexion ;
  *   - le serveur pousse `view` (ce que voit la tablette) à la connexion et à chaque
- *     changement : rangée dans `connexion.vue`.
+ *     changement : rangée dans `connexion.vue` ;
+ *   - le journal de la tablette (`journal`, `journal:add`) : network/journal.ts.
  */
 import type { EtatPartie, PartieTerminee, ViewState, Welcome } from '@escape/shared'
 import { connexion } from '@/state/connexion'
 import { socket } from './socket'
+// Le journal arrive dès la connexion : on l'écoute dès maintenant.
+import './journal'
 
 /** Clé du jeton de reconnexion dans le stockage du navigateur. */
 const CLE_JETON = 'escape:jeton'
@@ -57,7 +60,7 @@ export function reprendreConnexion(): void {
 export function seDeconnecter(): void {
   oublierJeton()
   socket.disconnect()
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: '', partie: null, vue: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', tablette: '', enLigne: false, erreur: '', partie: null, vue: null })
 }
 
 // ---------------------------------------------------------------------------
@@ -69,7 +72,15 @@ socket.on('welcome', (welcome: Welcome) => {
   garderJeton(welcome.token)
   // Les reconnexions automatiques (coupure réseau) utiliseront le jeton.
   socket.auth = { token: welcome.token }
-  Object.assign(connexion, { statut: 'connectee', role: welcome.role, ecran: welcome.ecran, enLigne: true, erreur: '' })
+  Object.assign(connexion, {
+    statut: 'connectee',
+    role: welcome.role,
+    ecran: welcome.ecran,
+    tablette: welcome.tablette,
+    decalageServeurMs: welcome.heureServeur - Date.now(),
+    enLigne: true,
+    erreur: '',
+  })
 })
 
 /** Connexion impossible : refus du serveur, ou serveur injoignable. */
@@ -87,7 +98,7 @@ socket.on('connect_error', (err: Error) => {
   } else {
     connexion.erreur = traduireRefus(err.message)
   }
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, partie: null, vue: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', tablette: '', enLigne: false, partie: null, vue: null })
 })
 
 /**
@@ -107,7 +118,7 @@ socket.on('partie:etat', (etat: EtatPartie) => {
 /** Le MJ a terminé la partie : retour à l'écran de connexion. */
 socket.on('partie:terminee', (fin: PartieTerminee) => {
   oublierJeton()
-  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', enLigne: false, erreur: fin.message, partie: null, vue: null })
+  Object.assign(connexion, { statut: 'deconnectee', role: '', ecran: '', tablette: '', enLigne: false, erreur: fin.message, partie: null, vue: null })
 })
 
 /** Coupure réseau : on reste « connectée », socket.io se reconnecte avec le jeton. */

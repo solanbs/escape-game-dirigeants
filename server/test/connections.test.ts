@@ -36,7 +36,7 @@ beforeEach(async () => {
       sessionChanged: () => connections?.sessionChanged(),
       pushViews: () => connections?.pushViews(),
       pagesChanged: () => connections?.pagesChanged(),
-      notify() {},
+      journal: (entry) => connections?.journal(entry),
       cue() {},
     },
     log: silentLog,
@@ -334,10 +334,15 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     await views(master, 1)
     await views(ops, 1)
 
+    // L'alarme change la vue des deux rôles (les ops voient la ronde de l'agent) ;
+    // la session de Maël ne change que celle du master.
     await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' })
     assert.ok(nodeIds((await views(master, 2))[1]).includes('maelSession'))
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker', 'rondeAgent'])
+    await command(master.socket, { node: 'maelSession', input: 'submit', payload: 'morinm:Carbona2024' })
+    assert.ok(nodeIds((await views(master, 3))[2]).includes('shell'))
     await wait(100)
-    assert.equal(ops.views.length, 1, 'la vue des ops n’a pas changé : rien n’est envoyé')
+    assert.equal(ops.views.length, 2, 'la vue des ops n’a pas changé : rien n’est envoyé')
   })
 
   it('le MJ fait avancer la partie : la vue arrive sans aucune action du joueur', async () => {

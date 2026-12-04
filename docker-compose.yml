@@ -17,10 +17,12 @@ services:
       IOT_GATEWAY_TOKEN: ${IOT_GATEWAY_TOKEN}
       # Mot de passe du MJ pour le back-office (obligatoire, à définir dans .env).
       GM_PASSWORD: ${GM_PASSWORD}
+      # Sauvegarde des parties (SQLite) : dans data/, monté ci-dessous.
+      SESSIONS_DB: ${SESSIONS_DB:-/app/data/sessions.sqlite}
       IOT_AUDIO_SMOKE_TEST: ${IOT_AUDIO_SMOKE_TEST:-0}
       IOT_AUDIO_SMOKE_TRACK: ${IOT_AUDIO_SMOKE_TRACK:-alarm.mp3}
     volumes:
-      # Prêt pour la base SQLite et les fichiers persistants.
+      # La base SQLite des parties (data/sessions.sqlite) : survit au conteneur.
       - ./data:/app/data
     restart: unless-stopped
 

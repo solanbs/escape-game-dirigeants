@@ -168,7 +168,12 @@ describe('scénario de démo, de bout en bout', () => {
     assert.equal(play(master, 'alarmPanel', 'submit', 'supersecure1234').ok, true)
 
     assert.deepEqual(calls.cue, ['alarm-off'])
-    assert.equal(calls.notify.length, 1)
+    // L'entrée « journal: » du nœud, adressée aux joueurs et affichée à l'écran.
+    const annonces = calls.journal.filter((e) => e.type === 'scenario')
+    assert.equal(annonces.length, 1)
+    assert.deepEqual(annonces[0]!.pour, { roles: ['master', 'ops'] })
+    assert.equal(annonces[0]!.notifier, true)
+    assert.match((annonces[0]!.data as { texte: string }).texte, /^Alarme désactivée à \d\dh\d\d\./)
     assert.ok(visible('master').includes('maelSession'))
 
     play(master, 'maelSession', 'submit', 'morinm:Carbona2024')
@@ -180,14 +185,17 @@ describe('scénario de démo, de bout en bout', () => {
     play(master, 'plansPath', 'submit', '/srv/aero/plans.zip')
     assert.ok(visible('master').includes('exfil'))
 
-    // Les opé n'ont jamais vu les outils offensifs.
-    assert.deepEqual(visible('ops'), ['browser', 'cracker'])
+    // Les opé n'ont jamais vu les outils offensifs (seulement le compte à rebours de la ronde).
+    assert.deepEqual(visible('ops'), ['browser', 'cracker', 'rondeAgent'])
 
     // Le MJ voit tout, y compris les nœuds sans vue joueur (cue IoT, AllOf…).
     assert.ok(game.gmView().some((n) => n.id === 'alarmOffCue'))
 
-    // Tout est journalisé sous l'id de session.
-    assert.ok((repo.journal.get('2026-11-09_14h30_les-requins')?.length ?? 0) > 10)
+    // Tout est journalisé sous l'id de session : une entrée par action (MJ seul).
+    const journal = repo.journal('2026-11-09_14h30_les-requins')
+    assert.equal(journal.filter((e) => e.type === 'refus').length, 1) // l'opé
+    assert.equal(journal.filter((e) => e.type === 'signal').length, 5) // mauvais code + 4 bons
+    assert.ok(journal.filter((e) => e.type !== 'scenario').every((e) => e.pour === undefined))
   })
 })
 
@@ -230,8 +238,9 @@ describe('vue, tableau de bord et commandes du MJ', () => {
     assert.equal(t.game.force({ node: 'alarmPanel', output: 'solved' }).ok, true)
     assert.ok(t.visible('master').includes('maelSession'))
     assert.deepEqual(t.calls.cue, ['alarm-off'])
-    const journal = t.repo.journal.get(t.game.info!.id) ?? []
-    assert.ok(journal.some((e) => e.entry.kind === 'forced' && e.entry.from === 'mj'))
+    const signaux = t.repo.journal(t.game.info!.id).filter((e) => e.type === 'signal')
+    const trace = signaux.flatMap((e) => (e.data as { trace: string[] }).trace)
+    assert.ok(trace.some((ligne) => /^mj ⇒ alarmPanel\.solved .*forcée/.test(ligne)), trace.join('\n'))
   })
 
   it('forcer une entrée, sans contrôle de droits (le MJ peut tout)', () => {

@@ -23,6 +23,9 @@ export IOT_DEVICES_HTTP_PORT="${CHECK_DEVICES_PORT:-18080}"
 DEVICES_URL="http://localhost:${IOT_DEVICES_HTTP_PORT}"
 PASSWORD="${CHECK_PASSWORD:-ops123}"   # mot de passe ops de scenarios/demo/config.yaml
 export GM_PASSWORD="${CHECK_GM_PASSWORD:-check-mj}"   # transmis au conteneur par docker-compose.yml
+# Base SQLite jetable, DANS le conteneur (pas dans data/) : le contrôle ne reprend
+# jamais une partie de dev, et n'en laisse aucune derrière lui.
+export SESSIONS_DB=/tmp/escape-check.sqlite
 URL="http://localhost:${GAME_PORT}"
 
 compose() { docker compose -p "$PROJECT" "$@"; }
@@ -146,7 +149,63 @@ rm -f "$master_log"
 contains "$(mj voir ops)" "voit : browser, cracker" || fail "bo:seeAs ne renvoie pas la vue des ops"
 ok "vues poussées (bo:force du MJ → view chez le master) et « voir comme » (bo:seeAs)"
 
-# 12. Aucune erreur dans les logs du serveur
+# 12. Le journal : l'ops qui se connecte retrouve l'annonce « Alarme désactivée » (écrite
+#     quand le MJ a forcé l'alarme, au point 11), sans la mécanique du jeu ; puis le
+#     MJ envoie un indice aux ops, et l'ops le reçoit en direct (journal:add).
+ops_log=$(mktemp)
+SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" >"$ops_log" 2>&1 &
+ops_pid=$!
+for _ in $(seq 1 15); do grep -q "📜 journal :" "$ops_log" && break; sleep 1; done
+grep -q "Alarme désactivée" "$ops_log" || fail "l'ops n'a pas retrouvé l'annonce de l'alarme dans son journal"
+grep -qE "signal|alarmPanel" "$ops_log" && fail "la mécanique du jeu (signaux) est arrivée chez un joueur"
+indice_out=$(mj indice alarme-1 role:ops)
+contains "$indice_out" "envoyé à [1-9]" || { kill "$ops_pid" 2>/dev/null; fail "le MJ n'arrive pas à envoyer un indice (bo:indice) : $indice_out"; }
+for _ in $(seq 1 10); do grep -q "journal:add indice" "$ops_log" && break; sleep 1; done
+kill "$ops_pid" 2>/dev/null || true
+grep -q "journal:add indice" "$ops_log" || fail "l'ops n'a pas reçu l'indice envoyé par le MJ"
+rm -f "$ops_log"
+contains "$(mj journal)" "mj \[MJ seul\].*indice alarme-1 → ops" || fail "l'envoi de l'indice n'est pas tracé dans le journal du MJ"
+ok "journal : annonce du scénario chez l'ops, indice du MJ reçu en direct (bo:indice → journal:add), tracé côté MJ"
+
+# 13. Le temps : l'alarme forcée au point 11 a lancé la ronde de l'agent (Timer de 15 min) ;
+#     le MJ voit le compte à rebours, figé pendant la pause.
+tableau_out=$(mj tableau)
+contains "$tableau_out" "⏱  rondeAgent\.elapse dans 1[45]:" || fail "le compte à rebours de la ronde n'apparaît pas dans le tableau du MJ : $tableau_out"
+contains "$(mj pause)" "partie en pause" || fail "le MJ n'arrive pas à mettre la partie en pause"
+avant=$(grep -oE "rondeAgent\.elapse dans [0-9:]+" <<<"$(mj tableau)")
+sleep 2
+apres=$(grep -oE "rondeAgent\.elapse dans [0-9:]+" <<<"$(mj tableau)")
+[ -n "$avant" ] && [ "$avant" = "$apres" ] || fail "le compte à rebours continue pendant la pause ($avant → $apres)"
+contains "$(mj reprendre)" "partie reprise" || fail "le MJ n'arrive pas à reprendre la partie"
+ok "temps : compte à rebours lancé par le scénario, visible du MJ, figé pendant la pause"
+
+# 14. Le faux Google, côté serveur : une ops trouve le LinkedIn de David sans taper le
+#     mot-clé exact, ne trouve pas la note réservée au master, et la page débloquée par
+#     l'alarme (forcée au point 11) sort dans les résultats.
+tablet_search() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" --search "$1" 2>&1 || true; }
+contains "$(tablet_search "le LinkedIn de David Ecnasiol")" "1 résultat\(s\)" || fail "le faux Google ne trouve pas le LinkedIn de David"
+contains "$(tablet_search "carbona badge")" "0 résultat\(s\)" || fail "le faux Google montre à une ops une page réservée au master"
+contains "$(tablet_search "Super Secure")" "supersecure-alarmes.fr/archives/notices" || fail "le faux Google ne montre pas la page débloquée par l'alarme"
+ok "faux Google côté serveur (search) : saisie libre, résultats filtrés par rôle et par avancement"
+
+# 15. Le serveur redémarre en pleine partie (SQLite) : la partie reprend avec son code et
+#     son avancement, et une tablette revient avec son jeton, sans mot de passe.
+jeton=$(grep -oE "jeton : [0-9a-f-]{36}" <<<"$(tablet "$PASSWORD")" | head -1 | cut -d' ' -f3)
+[ -n "$jeton" ] || fail "impossible de récupérer le jeton d'une tablette"
+compose restart game >/dev/null 2>&1 || fail "docker compose restart game a échoué"
+for _ in $(seq 1 30); do
+  curl -sf --max-time 5 "$URL/api/ping" >/dev/null 2>&1 && break
+  sleep 1
+done
+etat_out=$(mj etat)
+contains "$etat_out" "code $CODE — running" || fail "la partie n'a pas repris après le redémarrage : $etat_out"
+contains "$(mj voir master)" "maelSession" || fail "l'avancement de la partie est perdu après le redémarrage"
+retour=$(SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts --token "$jeton" 2>&1 || true)
+contains "$retour" "connectée : tablette ops-[0-9]+, rôle « ops »" || fail "la tablette ne revient pas avec son jeton après le redémarrage : $retour"
+contains "$(mj tableau)" "⏱  rondeAgent\\.elapse" || fail "le compte à rebours est perdu après le redémarrage"
+ok "redémarrage en pleine partie : partie, avancement, compte à rebours et jeton de tablette repris (SQLite)"
+
+# 16. Aucune erreur dans les logs du serveur
 if contains "$(logs game)" "(ERROR|FATAL):"; then
   fail "des erreurs apparaissent dans les logs du serveur"
 fi

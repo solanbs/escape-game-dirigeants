@@ -7,8 +7,9 @@
 #                                └──► Chemin des plans ───┴─► (les deux) ──► outil Exfiltration
 #
 # Il montre : un enchaînement séquentiel, deux énigmes en parallèle (AllOf),
-# des applications qui se débloquent, un cue IoT, une notification, et des
-# nœuds visibles selon le rôle.
+# des applications qui se débloquent, un cue IoT, une entrée de journal
+# affichée aux joueurs, un compte à rebours, et des nœuds visibles selon le rôle.
+# Les indices que le MJ peut envoyer sont dans indices/.
 
 title: Démonstration du moteur (scénario de test)
 
@@ -37,14 +38,20 @@ nodes:
     config: { label: "Boîtier d'alarme SuperSecure", answer: SuperSecure1234 }
     allow: [master]                   # seul le master peut saisir
     visible: { roles: [master] }
+    journal:                          # écrit dans le journal quand la sortie est déclenchée
+      solved: { texte: "Alarme désactivée à {heure}. Vous pouvez fouiller les bureaux.", pour: { roles: [master, ops] }, notifier: true }
 
   alarmOffCue:                        # lumières d'ambiance + arrêt de la sirène ; seul le MJ le voit
     type: IotCue
     config: { cue: alarm-off }
 
-  alarmOffMessage:
-    type: Notify
-    config: { to: [master, ops], message: "Alarme désactivée. Vous pouvez fouiller les bureaux." }
+  # --- Le temps : 15 min de partie après la coupure de l'alarme, l'agent fait sa ronde
+  rondeAgent:
+    type: Timer
+    config: { duree: 15min, titre: "Ronde de l'agent de sécurité" }
+    visible: { roles: [master, ops], after: alarmPanel.solved }
+    journal:
+      elapsed: { texte: "{heure} : l'agent de sécurité fait sa ronde. Tout le monde se cache !", pour: { tous: true }, notifier: true }
 
   # --- Étape B : la session de Maël (inactive tant que l'alarme sonne) -----------
   maelSession:
@@ -89,8 +96,8 @@ nodes:
 # C'est ici que se trouve TOUT le déroulé de la partie : [sortie, entrée].
 links:
   - [alarmPanel.solved, alarmOffCue.play]
-  - [alarmPanel.solved, alarmOffMessage.send]
   - [alarmPanel.solved, maelSession.enable]
+  - [alarmPanel.solved, rondeAgent.start]
 
   - [maelSession.solved, shell.enable]
   - [maelSession.solved, rootPassword.enable]

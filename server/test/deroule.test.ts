@@ -117,11 +117,21 @@ describe('scenario.yaml invalide : le scénario ne peut pas être chargé', () =
     assertRejected({ deroule: DEROULE.replace('[lock.solved, tool.enable]', '[lock.solved, outil.enable]') }, /nœud « outil » inconnu/)
   })
 
-  it('rôle inconnu dans allow, visible ou la config d’un nœud', () => {
+  it('rôle inconnu dans allow, visible ou journal.pour', () => {
     assertRejected({ deroule: DEROULE.replace('allow: [master]', 'allow: [hacker]') }, /nodes\.lock\.allow : rôle inconnu « hacker »/)
     assertRejected({ deroule: DEROULE.replace('roles: [master, ops]', 'roles: [master, opps]') }, /nodes\.tool\.visible : rôle inconnu « opps »/)
-    const notify = `${DEROULE.replace('links:', '  msg:\n    type: Notify\n    config: { to: [tous], message: Salut }\nlinks:')}`
-    assertRejected({ deroule: notify }, /nodes\.msg\.config : rôle inconnu « tous »/)
+    const journal = DEROULE.replace('allow: [master]', 'allow: [master]\n    journal: { solved: { texte: Bravo, pour: { roles: [tous] } } }')
+    assertRejected({ deroule: journal }, /nodes\.lock\.journal\.solved\.pour : rôle inconnu « tous »/)
+  })
+
+  it('journal sur une sortie que le nœud n’a pas', () => {
+    const journal = DEROULE.replace('allow: [master]', 'allow: [master]\n    journal: { ouvert: { texte: Bravo } }')
+    assertRejected({ deroule: journal }, /nodes\.lock\.journal : « lock\.ouvert » : le nœud lock n'a pas de sortie « ouvert »/)
+  })
+
+  it('journal mal écrit (texte vide, clé inconnue)', () => {
+    assertRejected({ deroule: DEROULE.replace('allow: [master]', 'allow: [master]\n    journal: { solved: { texte: "" } }') }, /texte vide/)
+    assertRejected({ deroule: DEROULE.replace('allow: [master]', 'allow: [master]\n    journal: { solved: { texte: Bravo, to: [ops] } }') }, /to/)
   })
 
   it('visible sans roles', () => {

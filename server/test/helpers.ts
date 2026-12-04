@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
+import type { JournalEntry } from '@escape/shared'
 import type { CueName } from '@escape/shared/iot'
 import type { Actor } from '../src/modules/timeline/index.js'
 import { createGameLoader, type Outputs } from '../src/modules/session/index.js'
@@ -38,14 +39,14 @@ export function fakeOutputs() {
     sessionChanged: 0,
     pushViews: 0,
     pagesChanged: 0,
-    notify: [] as { to: string[]; message: string }[],
+    journal: [] as JournalEntry[],
     cue: [] as CueName[],
   }
   const outputs: Outputs = {
     sessionChanged: () => void calls.sessionChanged++,
     pushViews: () => void calls.pushViews++,
     pagesChanged: () => void calls.pagesChanged++,
-    notify: (to, message) => void calls.notify.push({ to, message }),
+    journal: (entry) => void calls.journal.push(entry),
     cue: (name) => void calls.cue.push(name),
   }
   return { outputs, calls }

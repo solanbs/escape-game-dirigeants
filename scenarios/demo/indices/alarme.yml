@@ -1,0 +1,21 @@
+# Indices préparés sur l'alarme (format : docs/architecture.md, section 7.3).
+# Le MJ les voit dans son tableau de bord, mis en avant tant qu'ils sont utiles,
+# peut modifier le texte et les destinataires, puis les envoie.
+
+- id: alarme-1
+  type: indice
+  pour: { roles: [master, ops] }
+  notifier: true
+  utile: { before: alarmPanel.solved }     # mis en avant tant que l'alarme sonne
+  data:
+    titre: "Une marque, un boîtier…"
+    texte: "Les codes d'usine sont souvent publiés dans les guides de mise en service."
+
+- id: alarme-2
+  type: indice
+  pour: { roles: [master, ops] }
+  notifier: true
+  utile: { before: alarmPanel.solved }
+  data:
+    titre: "Regardez du côté des archives"
+    texte: "Un fabricant garde parfois ses anciennes notices en ligne."

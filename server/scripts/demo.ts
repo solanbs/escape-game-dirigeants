@@ -23,7 +23,12 @@ const outputs: Outputs = {
   sessionChanged: () => {},
   pushViews: () => {},
   pagesChanged: () => {},
-  notify: (to, message) => console.log(`   📣 toast pour [${to.join(', ')}] : ${message}`),
+  // Le journal : on affiche seulement ce qui est adressé aux joueurs.
+  journal: (e) => {
+    if (!e.pour) return
+    const qui = 'tous' in e.pour ? 'tous' : 'roles' in e.pour ? e.pour.roles.join(', ') : e.pour.tablette
+    console.log(`   📣 journal pour [${qui}]${e.notifier ? ' (à l’écran)' : ''} : ${JSON.stringify(e.data)}`)
+  },
   cue: (name) => console.log(`   🔌 IoT : cue « ${name} » (lumières + son)`),
 }
 
@@ -102,5 +107,7 @@ game.resume()
 
 step('Fin de partie')
 game.end()
-const journal = repo.journal.get(game.info!.id) ?? []
-console.log(`   📜 ${journal.length} signaux dans le journal de « ${game.info!.id} »\n`)
+const journal = repo.journal(game.info!.id)
+console.log(`   📜 ${journal.length} entrées dans le journal de « ${game.info!.id} » :`)
+for (const e of journal) console.log(`      ${e.id} ${e.type}${e.pour ? '' : ' (MJ seul)'} ${JSON.stringify(e.data)}`)
+console.log()

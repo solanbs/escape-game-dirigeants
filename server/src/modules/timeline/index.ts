@@ -18,11 +18,14 @@ export type {
   InputResult,
   Link,
   NodeDef,
+  NodeJournal,
   NodeVisible,
   NodeRuntime,
   NodeType,
   RunResult,
   Scenario,
   TraceEntry,
+  ViewClock,
+  Wakeup,
 } from './types.js'
-export { AllOf, App, IotCue, MailThread, Notify, PasswordLock, registry } from './nodes/index.js'
+export { AllOf, App, Delay, IotCue, MailThread, parseDuree, PasswordLock, registry, Timer } from './nodes/index.js'

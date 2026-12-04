@@ -3,6 +3,7 @@
  * Aucune logique de jeu ici (cf. docs/plan-back.md, étape 0).
  */
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +15,7 @@ import { logger } from './logger.js'
 import { attachBackoffice, createGmAccount, GmAccountError, type Backoffice, type GmAccount } from './modules/backoffice/index.js'
 import { attachConnections, type Connections } from './modules/connections/index.js'
 import { createIot } from './modules/iot/index.js'
-import { MemorySessionRepo } from './modules/persistence/index.js'
+import { SqliteSessionRepo } from './modules/persistence/index.js'
 import { createGameLoader, SessionManager } from './modules/session/index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -56,6 +57,17 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+// La sauvegarde : SQLite, dans data/ (SESSIONS_DB pour un autre fichier, ou
+// « :memory: » pour ne rien garder). Un redémarrage en pleine partie reprend
+// tout : état, comptes à rebours, journal, jetons des tablettes.
+// ---------------------------------------------------------------------------
+
+const sessionsDb = process.env.SESSIONS_DB ?? join(repoRoot, 'data/sessions.sqlite')
+if (sessionsDb !== ':memory:') mkdirSync(dirname(resolveFromRoot(sessionsDb)), { recursive: true })
+const repo = new SqliteSessionRepo(sessionsDb === ':memory:' ? sessionsDb : resolveFromRoot(sessionsDb))
+logger.info({ fichier: sessionsDb }, 'sauvegarde des parties (SQLite)')
+
+// ---------------------------------------------------------------------------
 // Le point central : la session.
 // connections et backoffice sont créés plus bas (ils ont besoin de la session) :
 // les sorties de la session y renvoient.
@@ -66,8 +78,8 @@ let backoffice: Backoffice | undefined
 
 const session = new SessionManager({
   games,
-  repo: new MemorySessionRepo(),
-  // Sorties branchées au fil des étapes (journal : 7, IoT : 10).
+  repo,
+  // Sorties branchées au fil des étapes (IoT : 10).
   // pushViews est appelé après CHAQUE changement d'état, quelle qu'en soit la
   // cause (joueur, MJ, IoT, temps) : vues des tablettes et tableau de bord du MJ.
   outputs: {
@@ -77,7 +89,11 @@ const session = new SessionManager({
       backoffice?.refresh()
     },
     pagesChanged: () => connections?.pagesChanged(),
-    notify() {},
+    // Chaque entrée de journal : aux tablettes concernées, et toujours au MJ.
+    journal: (entry) => {
+      connections?.journal(entry)
+      backoffice?.journal(entry)
+    },
     cue() {},
   },
   log: logger,
@@ -145,6 +161,7 @@ backoffice = attachBackoffice(io.of('/backoffice'), {
   account,
   session,
   roles: () => connections?.places() ?? {},
+  tablettes: () => connections?.tablettes() ?? [],
   log: logger,
 })
 
@@ -223,6 +240,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     void (async () => {
       await iot.port.stop()
       await new Promise<void>((resolve) => io.close(() => resolve()))
+      repo.close()
       httpServer.close(() => process.exit(0))
     })()
   })

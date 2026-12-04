@@ -11,10 +11,16 @@
  * Toutes les actions du jeu (tablettes, MJ, IoT, timers) passent par `dispatch`.
  */
 import type { Logger } from 'pino'
+import { JOURNAL_TYPES_JOUEURS } from '@escape/shared'
 import type {
+  EnvoyerIndice,
   Forcer,
+  JournalEntry,
+  JournalVue,
   NodeView,
+  PourJournal,
   PageView,
+  ResultatRecherche,
   Role,
   ScenarioSummary,
   SessionInfo,
@@ -22,12 +28,21 @@ import type {
   TableauDeBord,
   ViewState,
 } from '@escape/shared'
-import { ScenarioError, type ScenarioConfig } from '../scenario-loader/index.js'
+import { JOURNAL_DATA, PourSchema, rolesOf, ScenarioError, type IndiceDef, type ScenarioConfig } from '../scenario-loader/index.js'
 import { describeActor, formatTrace } from '../timeline/index.js'
-import type { Effect, EngineInput, InputResult, RunResult } from '../timeline/index.js'
-import { explainCondition, explainPages, isVisible, page as pageFor, visiblePages } from '../views/index.js'
+import type { Effect, EngineInput, InputResult, RunResult, ViewClock } from '../timeline/index.js'
+import {
+  explainCondition,
+  explainPages,
+  isVisible,
+  journalEntryFor,
+  journalFor,
+  page as pageFor,
+  search,
+  visiblePages,
+} from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
-import type { Outputs, Session, SessionRepo } from './ports.js'
+import type { Outputs, Session, SessionRepo, TabletRecord } from './ports.js'
 import { makeGameCode, makeSessionId } from './sessionId.js'
 
 /** Erreur « normale » (mauvais usage), à renvoyer telle quelle au MJ. */
@@ -47,6 +62,8 @@ export type SessionDeps = {
 
 export class SessionManager {
   private session: Session | null = null
+  /** Les vrais minuteurs (setTimeout) des réveils de l'état, armés seulement pendant `running`. */
+  private timers: ReturnType<typeof setTimeout>[] = []
   /** Le scénario chargé pour la partie courante. */
   private game: LoadedGame | null = null
   private log: Logger
@@ -74,6 +91,8 @@ export class SessionManager {
         this.session = saved
         this.log = this.sessionLog(saved)
         this.log.info({ status: saved.status }, 'partie reprise')
+        // Les réveils sont dans l'état sauvegardé : on les réarme.
+        this.armTimers()
       } catch (err) {
         this.baseLog.error({ err, session: saved.id }, 'partie non reprise : son scénario ne se charge plus')
       }
@@ -86,7 +105,7 @@ export class SessionManager {
 
   get info(): SessionInfo | null {
     if (!this.session) return null
-    const { state: _state, ...info } = this.session
+    const { state: _state, clock: _clock, ...info } = this.session
     return info
   }
 
@@ -114,6 +133,17 @@ export class SessionManager {
     return pageFor(this.game!.pages, role, url, this.session!.state.fired)
   }
 
+  /**
+   * Le faux Google : les résultats de cette saisie que ce rôle peut voir (module views).
+   * Chaque recherche est notée dans le journal du MJ (où bloquent les joueurs ?).
+   */
+  search(role: Role, tablette: string, query: string): ResultatRecherche[] {
+    if (!this.isOpen) return []
+    const results = search(this.game!.searches, this.game!.pages, query, role, this.session!.state.fired)
+    if (query.trim()) this.writeJournal('recherche', { de: tablette, saisie: query.trim(), resultats: results.length })
+    return results
+  }
+
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */
   viewFor(role: Role): ViewState {
     const s = this.session
@@ -124,7 +154,7 @@ export class SessionManager {
       ecran: this.config?.roles[role]?.ecran ?? '',
       session: this.info,
       // `visible` du nœud, évalué par le module views (même règle que les pages).
-      nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired)) : [],
+      nodes: started ? this.game!.engine.view(s!.state, (def) => isVisible(def.visible ?? [], role, fired), this.viewClock()) : [],
     }
   }
 
@@ -159,7 +189,126 @@ export class SessionManager {
         }
       }),
       pages: explainPages(pages, fired),
+      indices: this.game!.indices.map((i) => ({
+        id: i.id,
+        type: i.type,
+        pour: i.pour,
+        notifier: i.notifier,
+        data: i.data,
+        utile: i.utile.after.every((o) => fired.includes(o)) && !i.utile.before.some((o) => fired.includes(o)),
+      })),
+      tempsDeJeuMs: this.gameTime(),
+      minuteurs: this.session!.state.wakeups.map((w) => ({ noeud: w.node, entree: w.input, restantMs: Math.max(0, w.at - this.gameTime()) })),
     }
+  }
+
+  /** Les tablettes venues dans la partie ouverte, avec leur jeton (pour les places : module connections). */
+  tablets(): TabletRecord[] {
+    return this.isOpen ? this.repo.tablets(this.session!.id) : []
+  }
+
+  /** Une nouvelle tablette : sauvegardée, pour qu'elle revienne avec son jeton après un redémarrage. */
+  recordTablet(tablet: TabletRecord): void {
+    if (this.isOpen) this.repo.addTablet(this.session!.id, tablet)
+  }
+
+  /** Les indices préparés du scénario (indices/*.yml). */
+  indices(): readonly IndiceDef[] {
+    return this.isOpen ? this.game!.indices : []
+  }
+
+  // -------------------------------------------------------------------------
+  // Le journal (un seul par partie ; docs/architecture.md, section 7)
+  // -------------------------------------------------------------------------
+
+  /** Tout le journal de la partie ouverte : ce que voit le MJ. */
+  journal(): JournalEntry[] {
+    return this.isOpen ? this.repo.journal(this.session!.id) : []
+  }
+
+  /** Le journal d'une tablette : les entrées adressées à son rôle ou à elle. */
+  journalFor(role: Role, tablette: string): JournalVue[] {
+    return journalFor(this.journal(), role, tablette)
+  }
+
+  /** Une entrée telle que la voit une tablette, ou null si elle ne la concerne pas. */
+  journalEntryFor(entry: JournalEntry, role: Role, tablette: string): JournalVue | null {
+    return journalEntryFor(entry, role, tablette)
+  }
+
+  /**
+   * La seule façon d'écrire dans le journal. Sans `pour`, l'entrée n'est vue
+   * que par le MJ (signaux, statut, refus…). `{heure}` dans un texte est
+   * remplacé par l'heure de l'entrée.
+   */
+  writeJournal(type: string, data: unknown, options: { pour?: PourJournal; notifier?: boolean } = {}): JournalEntry {
+    const s = this.session
+    if (!s) throw new GameError('Aucune partie ouverte')
+    const now = this.now()
+    const heure = `${String(now.getHours()).padStart(2, '0')}h${String(now.getMinutes()).padStart(2, '0')}`
+    const entry: JournalEntry = {
+      id: `j-${this.repo.journal(s.id).length + 1}`,
+      at: now.getTime(),
+      type,
+      data: withHour(data, heure),
+      ...(options.pour && { pour: options.pour }),
+      notifier: options.notifier ?? false,
+    }
+    this.repo.appendJournal(s.id, entry)
+    this.out.journal(entry)
+    return entry
+  }
+
+  /**
+   * Le MJ envoie un indice : préparé (`indice`, éventuellement modifié) ou écrit
+   * à la main (`type` + `data`). Tout est vérifié ici ; une note MJ seul trace l'envoi.
+   *
+   * @param tablettes identifiants des tablettes de la partie (pour `pour: { tablette }`)
+   * @returns l'entrée écrite, adressée aux joueurs
+   */
+  sendHint(request: Omit<EnvoyerIndice, 'pour'> & { pour?: unknown }, tablettes: readonly string[]): JournalEntry {
+    if (!this.isOpen) throw new GameError('Aucune partie ouverte')
+
+    let type: string
+    let data: Record<string, unknown>
+    let pour: unknown
+    let notifier: boolean
+    if (request.indice !== undefined) {
+      const def = this.game!.indices.find((i) => i.id === request.indice)
+      if (!def) throw new GameError(`Indice inconnu « ${request.indice} »`)
+      if (request.type !== undefined && request.type !== def.type) {
+        throw new GameError(`L'indice « ${def.id} » est de type ${def.type}, pas ${request.type}`)
+      }
+      type = def.type
+      data = { ...(def.data as Record<string, unknown>), ...request.data }
+      pour = request.pour ?? def.pour
+      notifier = request.notifier ?? def.notifier
+    } else {
+      if (!request.type || !request.data) throw new GameError('Choisissez un indice préparé, ou un type et un texte')
+      type = request.type
+      data = request.data
+      pour = request.pour ?? { tous: true }
+      notifier = request.notifier ?? true
+    }
+
+    if (!(JOURNAL_TYPES_JOUEURS as readonly string[]).includes(type)) throw new GameError(`Type inconnu « ${type} »`)
+    const checkedData = JOURNAL_DATA[type as keyof typeof JOURNAL_DATA].safeParse(data)
+    if (!checkedData.success) {
+      const issue = checkedData.error.issues[0]!
+      throw new GameError(`Contenu invalide : ${issue.path.join('.') || 'data'} : ${issue.message}`)
+    }
+    const checkedPour = PourSchema.safeParse(pour)
+    if (!checkedPour.success) throw new GameError('Destinataires invalides : tous, des rôles ou une tablette')
+    const roles = Object.keys(this.config!.roles)
+    const unknown = rolesOf(checkedPour.data).filter((r) => !roles.includes(r))
+    if (unknown.length > 0) throw new GameError(`Rôle inconnu « ${unknown[0]} » (rôles : ${roles.join(', ')})`)
+    if ('tablette' in checkedPour.data && !tablettes.includes(checkedPour.data.tablette)) {
+      throw new GameError(`Tablette inconnue « ${checkedPour.data.tablette} »`)
+    }
+
+    const entry = this.writeJournal(type, checkedData.data, { pour: checkedPour.data, notifier })
+    this.writeJournal('mj', { texte: `${request.indice ? `indice ${request.indice}` : type} → ${describePour(checkedPour.data)}` })
+    return entry
   }
 
   /** Exactement ce que reçoit une tablette de ce rôle : sa vue et les pages qu'elle peut ouvrir. */
@@ -182,7 +331,7 @@ export class SessionManager {
 
     let run
     try {
-      run = this.game!.engine.fire(this.session!.state, target.node, target.output, { kind: 'gm' })
+      run = this.game!.engine.fire(this.session!.state, target.node, target.output, { kind: 'gm' }, this.gameTime())
     } catch (err) {
       this.log.error({ err, target }, 'erreur du moteur, action annulée')
       return { ok: false, message: 'Erreur interne' }
@@ -216,8 +365,12 @@ export class SessionManager {
 
     const now = this.now()
     this.game = game
+    // Même équipe, même minute (une partie relancée aussitôt) : -2, -3… jamais d'écrasement.
+    const base = makeSessionId(now, name)
+    let id = base
+    for (let n = 2; this.repo.exists(id); n++) id = `${base}-${n}`
     this.session = {
-      id: makeSessionId(now, name),
+      id,
       teamName: name,
       status: 'lobby',
       code: options.code ?? this.newCode(),
@@ -227,9 +380,11 @@ export class SessionManager {
       startedAt: null,
       endedAt: null,
       state: game.engine.init(),
+      clock: { ecouleMs: 0, depuis: null },
     }
     this.log = this.sessionLog(this.session)
     this.log.info({ scenario: game.scenarioId, code: this.session.code }, 'partie ouverte')
+    this.writeJournal('session', { statut: 'lobby' })
     this.commit(true)
     return this.info!
   }
@@ -274,12 +429,14 @@ export class SessionManager {
 
     // Le MJ peut agir à tout moment, les autres seulement pendant la partie.
     if (s.status !== 'running' && input.from.kind !== 'gm') {
-      return { ok: false, message: s.status === 'paused' ? 'Partie en pause' : "La partie n'a pas commencé" }
+      const message = s.status === 'paused' ? 'Partie en pause' : "La partie n'a pas commencé"
+      this.writeJournal('refus', { de: describeActor(input.from), commande: `${input.node}.${input.input}`, message })
+      return { ok: false, message }
     }
 
     let run
     try {
-      run = this.game!.engine.run(s.state, input)
+      run = this.game!.engine.run(s.state, { ...input, at: this.gameTime() })
     } catch (err) {
       // Bug de scénario ou de type de nœud : on annule l'action, l'état reste intact.
       this.log.error({ err, input }, 'erreur du moteur, action annulée')
@@ -299,15 +456,24 @@ export class SessionManager {
     // Refusé avant même d'entrer dans le moteur (droits, nœud inconnu…).
     if (run.trace.length === 0) {
       this.log.warn({ from: who, command: what }, `refusé : ${run.result.message}`)
+      this.writeJournal('refus', { de: who, commande: what, message: run.result.message ?? 'refusé' })
       return run.result
     }
 
     this.log.info({ from: who, command: what, ok: run.result.ok }, run.result.message ?? 'action')
-    for (const entry of run.trace) this.log.debug(formatTrace(entry))
+    const trace = run.trace.map(formatTrace)
+    for (const line of trace) this.log.debug(line)
 
     s.state = run.state
-    this.repo.appendTrace(s.id, this.now().getTime(), run.trace)
+    this.writeJournal('signal', {
+      de: who,
+      commande: what,
+      ok: run.result.ok,
+      ...(run.result.message && { message: run.result.message }),
+      trace,
+    })
     for (const effect of run.effects) this.apply(effect)
+    this.armTimers()
     this.commit(false)
 
     return run.result
@@ -320,8 +486,11 @@ export class SessionManager {
       case 'cue':
         this.out.cue(effect.name)
         break
-      case 'notify':
-        this.out.notify(effect.to, effect.message)
+      case 'journal':
+        this.writeJournal('scenario', { texte: effect.texte }, {
+          ...(effect.pour && { pour: effect.pour }),
+          notifier: effect.notifier,
+        })
         break
     }
   }
@@ -333,11 +502,17 @@ export class SessionManager {
       throw new GameError(`Impossible de passer de « ${s.status} » à « ${to} »`)
     }
 
+    // L'horloge de jeu : elle tourne pendant `running`, s'arrête sinon.
+    const now = this.now().getTime()
+    if (s.status === 'running') s.clock = { ecouleMs: this.gameTime(), depuis: null }
     s.status = to
-    if (to === 'running' && s.startedAt === null) s.startedAt = this.now().getTime()
-    if (to === 'ended') s.endedAt = this.now().getTime()
+    if (to === 'running') s.clock = { ...s.clock, depuis: now }
+    if (to === 'running' && s.startedAt === null) s.startedAt = now
+    if (to === 'ended') s.endedAt = now
+    this.armTimers()
 
     this.log.info({ status: to }, 'changement de statut')
+    this.writeJournal('session', { statut: to })
     this.commit(true)
   }
 
@@ -352,7 +527,58 @@ export class SessionManager {
     this.out.pagesChanged()
   }
 
+  /** Temps de partie écoulé (ms), pauses exclues. C'est l'heure que voit le moteur. */
+  gameTime(): number {
+    const clock = this.session?.clock
+    if (!clock) return 0
+    return clock.ecouleMs + (clock.depuis === null ? 0 : this.now().getTime() - clock.depuis)
+  }
+
+  /** L'heure pour les vues : heure de jeu, et sa correspondance en heure du serveur si la partie tourne. */
+  private viewClock(): ViewClock {
+    const clock = this.session?.clock
+    return {
+      now: this.gameTime(),
+      toServerTime: (gameMs) =>
+        clock && clock.depuis !== null && this.session!.status === 'running' ? clock.depuis + (gameMs - clock.ecouleMs) : null,
+    }
+  }
+
+  /**
+   * Arme un vrai minuteur par réveil de l'état, seulement pendant `running`.
+   * Appelé après chaque changement : on repart de zéro, c'est simple et il y en a peu.
+   * À l'échéance, le réveil entre par `dispatch`, comme toute action (acteur `timer`).
+   */
+  private armTimers() {
+    for (const timer of this.timers) clearTimeout(timer)
+    this.timers = []
+    const s = this.session
+    if (!s || s.status !== 'running') return
+    const now = this.gameTime()
+    for (const w of s.state.wakeups) {
+      const timer = setTimeout(() => this.dispatch({ node: w.node, input: w.input, from: { kind: 'timer' } }), Math.max(0, w.at - now))
+      // Un minuteur en attente n'empêche pas le processus de s'arrêter.
+      timer.unref?.()
+      this.timers.push(timer)
+    }
+  }
+
   private sessionLog(s: Session): Logger {
     return this.baseLog.child({ session: s.id, team: s.teamName })
   }
+}
+
+/** Remplace `{heure}` dans les textes d'une entrée (premier niveau de `data`). */
+function withHour(data: unknown, heure: string): unknown {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return data
+  return Object.fromEntries(
+    Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll('{heure}', heure) : v]),
+  )
+}
+
+/** « tous », « ops, master » ou « tablette ops-2 », pour le journal du MJ. */
+function describePour(pour: PourJournal): string {
+  if ('tous' in pour) return 'tous'
+  if ('roles' in pour) return pour.roles.join(', ')
+  return `tablette ${pour.tablette}`
 }

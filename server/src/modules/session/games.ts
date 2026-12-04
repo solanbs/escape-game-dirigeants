@@ -11,11 +11,14 @@ import { join } from 'node:path'
 import type { ScenarioSummary } from '@escape/shared'
 import {
   checkDerouleReferences,
+  checkIndiceReferences,
   checkPageReferences,
   loadScenario,
   ScenarioError,
+  type IndiceDef,
   type PageDef,
   type ScenarioConfig,
+  type SearchDef,
 } from '../scenario-loader/index.js'
 import { createEngine, EngineError, registry, type Engine } from '../timeline/index.js'
 
@@ -25,6 +28,9 @@ export type LoadedGame = {
   title: string
   config: ScenarioConfig
   pages: readonly PageDef[]
+  indices: readonly IndiceDef[]
+  /** Les recherches du faux Google (search.yaml), mots-clés déjà préparés. */
+  searches: readonly SearchDef[]
   engine: Engine
 }
 
@@ -49,7 +55,7 @@ export function createGameLoader(root: string): GameLoader {
       throw new ScenarioError(scenarioId, ['scénario inconnu'])
     }
     // 1. La forme des fichiers et les rôles cités (scenario-loader).
-    const { config, deroule, pages } = loadScenario(dir)
+    const { config, deroule, pages, indices, searches } = loadScenario(dir)
 
     // 2. Le moteur vérifie les types de nœuds, leurs configs et les liens.
     let engine: Engine
@@ -60,10 +66,11 @@ export function createGameLoader(root: string): GameLoader {
       throw err
     }
 
-    // 3. Les références aux sorties des nœuds (after / before) et les rôles des configs.
-    checkDerouleReferences(dir, deroule, engine.outputs(), engine.rolesInConfigs(), config)
+    // 3. Les sorties citées (after / before, journal:, utile) existent.
+    checkDerouleReferences(dir, deroule, engine.outputs())
     checkPageReferences(pages, engine.outputs())
-    return { scenarioId, title: deroule.title, config, pages, engine }
+    checkIndiceReferences(indices, engine.outputs())
+    return { scenarioId, title: deroule.title, config, pages, indices, searches, engine }
   }
 
   return {

@@ -45,7 +45,16 @@ beforeEach(async () => {
   const session = new SessionManager({
     games: scenarios.games,
     repo: new MemorySessionRepo(),
-    outputs: { sessionChanged: () => connections?.sessionChanged(), pushViews() {}, pagesChanged() {}, notify() {}, cue() {} },
+    outputs: {
+      sessionChanged: () => connections?.sessionChanged(),
+      pushViews() {},
+      pagesChanged() {},
+      journal: (entry) => {
+        connections?.journal(entry)
+        backoffice?.journal(entry)
+      },
+      cue() {},
+    },
     log: silentLog,
     newCode: () => 'K7QX',
   })
@@ -56,6 +65,7 @@ beforeEach(async () => {
     account: createGmAccount('secret-mj'),
     session,
     roles: () => connections!.places(),
+    tablettes: () => connections!.tablettes(),
     log: silentLog,
   })
   await new Promise<void>((resolve) => httpServer.listen(0, resolve))

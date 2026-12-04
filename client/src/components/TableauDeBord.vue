@@ -5,6 +5,7 @@
  * - les nœuds : actifs ou non, leur état, leur config (réponses comprises),
  *   qui les voit ; un bouton par sortie pour la déclencher (bo:force) ;
  * - forcer une entrée avec une valeur (ex. submit d'un code) ;
+ * - le temps de jeu et les comptes à rebours en cours (Timer, Delay) ;
  * - les sorties déjà déclenchées, dans l'ordre ;
  * - les pages : qui voit chaque page et chaque partie, et sous quelle condition ;
  * - « voir comme » : exactement ce que reçoit une tablette d'un rôle.
@@ -58,6 +59,7 @@ function regle(r: RegleExpliquee): string {
 }
 
 const court = (v: unknown) => (v === undefined ? '' : JSON.stringify(v))
+const mmss = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`
 </script>
 
 <template>
@@ -121,6 +123,20 @@ const court = (v: unknown) => (v === undefined ? '' : JSON.stringify(v))
         <input v-model="valeur" placeholder="valeur (facultatif)" aria-label="Valeur" />
         <button type="submit" :disabled="!noeudChoisi">▶ Envoyer</button>
       </form>
+    </div>
+
+    <!-- Le temps -->
+    <div class="tdb__bloc">
+      <h3>Temps de jeu : {{ mmss(tableau.tempsDeJeuMs) }} <span class="tdb__type">(pauses exclues, au dernier changement)</span></h3>
+      <p v-if="tableau.minuteurs.length === 0" class="tdb__type">Aucun compte à rebours en cours.</p>
+      <ul>
+        <li v-for="m in tableau.minuteurs" :key="`${m.noeud}.${m.entree}`">
+          ⏱ <strong>{{ m.noeud }}</strong> dans {{ mmss(m.restantMs) }}
+          <button type="button" class="tdb__sortie" :title="`Déclencher ${m.noeud}.${m.entree} tout de suite`" @click="forcer({ node: m.noeud, input: m.entree })">
+            ⚡ maintenant
+          </button>
+        </li>
+      </ul>
     </div>
 
     <!-- Sorties déclenchées -->

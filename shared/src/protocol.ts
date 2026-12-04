@@ -2,6 +2,7 @@
  * Protocole du moteur de jeu, partagé entre le serveur et le front.
  * Uniquement des types : aucune logique ici.
  */
+import type { JournalTypeJoueur, PourJournal } from './journal/index.js'
 
 // ---------------------------------------------------------------------------
 // Rôles
@@ -67,6 +68,13 @@ export type Welcome = {
   ecran: string
   /** Jeton de reconnexion : à renvoyer dans `auth` après un redémarrage. */
   token: string
+  /** Identifiant de cette tablette (« ops-2 »), stable : le MJ l'utilise pour lui envoyer un indice. */
+  tablette: string
+  /**
+   * Heure du serveur à l'envoi (epoch ms). Les comptes à rebours donnent leur fin en
+   * heure du serveur : la tablette corrige son horloge avec (heureServeur − Date.now()).
+   */
+  heureServeur: number
 }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +120,13 @@ export type PageWatchRequest = { url: string }
 
 /** Réponse directe à `page:watch`. `ok: false` = page introuvable (jamais « interdite »). */
 export type PageWatchResult = { ok: true; page: PageView } | { ok: false }
+
+/** `search` : une saisie dans le faux Google. Réponse : `RechercheResult`. */
+export type Recherche = { query: string }
+/** Un résultat du faux Google ; `url` est celle d'une page à ouvrir avec page:watch. */
+export type ResultatRecherche = { url: string; title: string; snippet: string }
+/** Les résultats (vide = « Aucun résultat »). Les mots-clés ne quittent jamais le serveur. */
+export type RechercheResult = { results: ResultatRecherche[] }
 
 /**
  * `page:update` : une page regardée par la tablette a changé (une partie est
@@ -196,12 +211,40 @@ export type NoeudMJ = {
   sorties: string[]
 }
 
+/** Un indice préparé (indices/*.yml), tel que le voit le MJ. */
+export type IndiceMJ = {
+  id: string
+  type: JournalTypeJoueur
+  /** Destinataires proposés par défaut. */
+  pour: PourJournal
+  notifier: boolean
+  data: unknown
+  /** Utile maintenant ? (condition `utile` du fichier : after / before) */
+  utile: boolean
+}
+
 /** Le tableau de bord du MJ : tout le scénario et où en est la partie. */
 export type TableauDeBord = {
   /** Sorties déjà déclenchées, dans l'ordre. */
   fired: string[]
   noeuds: NoeudMJ[]
   pages: PageExpliquee[]
+  indices: IndiceMJ[]
+  /** Temps de partie écoulé (ms, pauses exclues). */
+  tempsDeJeuMs: number
+  /** Les réveils en attente (comptes à rebours, délais), du plus proche au plus lointain. */
+  minuteurs: MinuteurMJ[]
+}
+
+/** Un réveil en attente : `noeud.entree` sera appelée dans `restantMs` ms de partie. */
+export type MinuteurMJ = { noeud: string; entree: string; restantMs: number }
+
+/** Une tablette de la partie, pour viser une seule tablette avec un indice. */
+export type TabletteMJ = {
+  /** Identifiant stable, même après une reconnexion (ex. « ops-2 »). */
+  id: string
+  role: string
+  connectee: boolean
 }
 
 /** État complet du back-office, renvoyé au MJ après chaque changement. */
@@ -212,6 +255,23 @@ export type BackofficeState = {
   roles: Record<string, PlacesRole>
   /** Le tableau de bord (null sans partie ouverte). */
   tableau: TableauDeBord | null
+  /** Les tablettes de la partie, connectées ou non. */
+  tablettes: TabletteMJ[]
+}
+
+/**
+ * `bo:indice` : envoyer un indice préparé (`indice`, éventuellement modifié) ou
+ * une entrée écrite à la main (`type` + `data`). Le serveur répond { ok, message }.
+ */
+export type EnvoyerIndice = {
+  /** Id d'un indice de indices/*.yml ; absent = écrit à la main. */
+  indice?: string
+  type?: JournalTypeJoueur
+  /** Remplace le `data` de l'indice préparé (champ par champ). */
+  data?: Record<string, unknown>
+  /** Remplace les destinataires proposés. */
+  pour?: PourJournal
+  notifier?: boolean
 }
 
 /** `bo:force` : déclencher une entrée d'un nœud (avec une valeur), ou directement une de ses sorties. */

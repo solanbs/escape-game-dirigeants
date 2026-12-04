@@ -47,7 +47,7 @@ docker compose up --build
 - `game` : le serveur sert le front compilé et le WebSocket sur http://localhost:3000, avec le scénario indiqué par `SCENARIO_DIR` (par défaut `scenarios/demo`).
 - `gateway` : le processus IoT. Sans enceinte branchée, mettre `IOT_AUDIO_DRIVER=fake` dans `.env`.
 - Les conteneurs sont à l'heure de Paris (`TZ`), pour les logs et les ids de session.
-- `./data` est monté pour la future base SQLite.
+- `./data` est monté : la base SQLite des parties y est (`data/sessions.sqlite`). Un redémarrage du serveur reprend la partie en cours. Pour repartir de zéro, le MJ termine la partie depuis le back-office (ou on supprime ce fichier, serveur arrêté).
 
 ## Structure
 
