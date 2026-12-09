@@ -6,6 +6,7 @@ import {io as connect, type Socket} from 'socket.io-client'
 import {afterEach, beforeEach, describe, it, vi} from 'vitest'
 import {IOT_EVENTS, IOT_NAMESPACE} from '@escape/shared/iot'
 import type {IotCommand, IotDeviceState, IotHello, IotWelcome} from '@escape/shared/iot'
+import {logger} from '../../src/logger.js'
 import {createIot, type IotAdapter} from '../../src/modules/iot/index.js'
 
 const GATEWAY_TOKEN = 'test-gateway-token'
@@ -33,6 +34,7 @@ const state: IotDeviceState = {
 }
 
 beforeEach(async () => {
+    vi.clearAllMocks()
     originalToken = process.env.IOT_GATEWAY_TOKEN
     process.env.IOT_GATEWAY_TOKEN = GATEWAY_TOKEN
 
@@ -41,6 +43,8 @@ beforeEach(async () => {
     adapter = createIot(io, {
         getDesiredState: () => ({lights: null, audio: null}),
         getSessionId: () => 'session-test',
+        commandTimeoutMs: 500,
+        codeHandlerTimeoutMs: 30,
     })
     await adapter.port.start()
     await new Promise<void>((resolve) => httpServer.listen(0, resolve))
@@ -79,7 +83,7 @@ function waitForDisconnect(socket: Socket): Promise<string> {
 }
 
 async function hello(socket: Socket, gatewayId: string): Promise<IotWelcome> {
-    await waitForConnection(socket)
+    if (!socket.connected) await waitForConnection(socket)
     const welcome = new Promise<IotWelcome>((resolve) => {
         socket.once(IOT_EVENTS.WELCOME, resolve)
     })
@@ -136,6 +140,144 @@ describe('adaptateur IoT Socket.IO', () => {
 
         assert.deepEqual(await resultPromise, {ok: true})
         assert.equal(adapter.port.getSnapshot().gateways[0].state.lights, 'alarm')
+    })
+
+    it('rejette les payloads IoT mal formés sans modifier l’état ni consommer les commandes', async () => {
+        const socket = gatewayClient()
+        await waitForConnection(socket)
+
+        socket.emit(IOT_EVENTS.HELLO, {
+            gatewayId: 'gw-invalid',
+            version: 'test',
+            devices: [],
+            state: {},
+            at: Date.now(),
+        })
+        await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 1))
+        assert.deepEqual(adapter.port.getSnapshot(), {gateways: []})
+
+        await hello(socket, 'gw-1')
+        const commandReceived = nextCommand(socket)
+        const resultPromise = adapter.admin.setLight('alarm')
+        const command = await commandReceived
+
+        socket.emit(IOT_EVENTS.COMMAND_ACK, {
+            commandId: 123,
+            ok: true,
+            outputs: {},
+        })
+        await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 2))
+        socket.emit(IOT_EVENTS.COMMAND_ACK, {
+            commandId: command.commandId,
+            ok: true,
+            outputs: {lights: 'alarm', audio: null},
+        })
+        assert.deepEqual(await resultPromise, {ok: true})
+
+        let doorReceived = false
+        adapter.port.onDoor(() => { doorReceived = true })
+        socket.emit(IOT_EVENTS.EVENT, {
+            eventId: 'bad-door',
+            type: 'door',
+            deviceId: 'door-main',
+            state: 'ajar',
+            at: Date.now(),
+        })
+        await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 3))
+        assert.equal(doorReceived, false)
+
+        socket.emit(IOT_EVENTS.STATE, {lights: 'invalid', audio: null, door: 'ajar'})
+        await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 4))
+        assert.deepEqual(adapter.port.getSnapshot().gateways[0].state, {
+            lights: 'alarm',
+            audio: null,
+            door: 'closed',
+        })
+    })
+
+    it('applique un cue en best effort et rapporte les commandes échouées sans rollback', async () => {
+        const socket = gatewayClient()
+        await hello(socket, 'gw-1')
+
+        const commandsReceived = new Promise<IotCommand[]>((resolve) => {
+            const commands: IotCommand[] = []
+            const onCommand = (command: IotCommand) => {
+                commands.push(command)
+                if (commands.length === 2) {
+                    socket.off(IOT_EVENTS.COMMAND, onCommand)
+                    resolve(commands)
+                }
+            }
+            socket.on(IOT_EVENTS.COMMAND, onCommand)
+        })
+        const cuePromise = adapter.port.cue('alarm')
+        const commands = await commandsReceived
+
+        const lightCommand = commands.find((command) => command.type === 'light')!
+        const audioCommand = commands.find((command) => command.type === 'audio')!
+        socket.emit(IOT_EVENTS.COMMAND_ACK, {
+            commandId: lightCommand.commandId,
+            ok: true,
+            outputs: {lights: 'alarm', audio: null},
+        })
+        socket.emit(IOT_EVENTS.COMMAND_ACK, {
+            commandId: audioCommand.commandId,
+            ok: false,
+            error: 'audio device unavailable',
+        })
+
+        assert.deepEqual(await cuePromise, {
+            ok: false,
+            error: 'Cue alarm: 1/2 commandes appliquées en best effort, sans rollback',
+            succeededCommands: 1,
+            failures: [{
+                command: {type: 'audio', action: 'play', audio: {track: 'alarm.mp3', volume: 80, loop: true}},
+                error: 'audio device unavailable',
+            }],
+        })
+    })
+
+    it('répond par un EVENT_ACK d’échec si le traitement du code dépasse le délai', async () => {
+        const socket = gatewayClient()
+        await hello(socket, 'gw-1')
+        adapter.port.onCode(() => new Promise(() => {}))
+
+        const ackPromise = new Promise((resolve) => socket.once(IOT_EVENTS.EVENT_ACK, resolve))
+        socket.emit(IOT_EVENTS.EVENT, {
+            eventId: 'slow-code',
+            type: 'code',
+            deviceId: 'keypad-main',
+            code: '1234',
+            at: Date.now(),
+        })
+
+        assert.deepEqual(await ackPromise, {
+            eventId: 'slow-code',
+            ok: false,
+            error: 'Code handler timed out after 30ms',
+        })
+    })
+
+    it('rejette une deuxième gateway avec un autre identifiant', async () => {
+        const firstSocket = gatewayClient()
+        await hello(firstSocket, 'gw-1')
+
+        const secondSocket = gatewayClient()
+        await waitForConnection(secondSocket)
+        const disconnected = waitForDisconnect(secondSocket)
+        secondSocket.emit(IOT_EVENTS.HELLO, {
+            gatewayId: 'gw-2',
+            version: 'test',
+            devices: [],
+            state,
+            at: Date.now(),
+        })
+        await disconnected
+
+        const snapshot = adapter.port.getSnapshot()
+        assert.equal(snapshot.gateways.length, 1)
+        assert.equal(snapshot.gateways[0].id, 'gw-1')
+        assert.equal(snapshot.gateways[0].online, true)
     })
 
     it('rejette immédiatement les commandes en attente quand une gateway reprend un nouveau socket', async () => {
@@ -234,5 +376,5 @@ describe('adaptateur IoT Socket.IO', () => {
         const result = await resultPromise
         assert.equal(result.ok, false)
         assert.match(result.error ?? '', /timed out/)
-    }, 7000)
+    })
 })

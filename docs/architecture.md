@@ -681,8 +681,10 @@ Le serveur reste la **source de vérité**. Le `iot-gateway` est un exécuteur m
 
 Règles :
 
-- une commande est une `Promise` côté serveur, corrélée par `commandId` ;
-- deux acks distincts : `COMMAND_ACK` pour les commandes, `EVENT_ACK` pour le code ;
+- une commande est une `Promise` côté serveur, corrélée par `commandId`, avec un timeout de 5 secondes par défaut (configurable à la création de l'adapter) ;
+- les messages gateway → serveur (`HELLO`, `COMMAND_ACK`, `EVENT`, `STATE`) sont validés à l'exécution ; un payload invalide est ignoré et journalisé sans son contenu ;
+- les commandes d'un cue partent en parallèle en best effort ; en cas d'échec partiel, le résultat liste les commandes échouées et le nombre appliqué, sans rollback matériel ;
+- deux acks distincts : `COMMAND_ACK` pour les commandes, `EVENT_ACK` pour le code ; le traitement du code expire après 5 secondes par défaut ;
 - la porte et le mouvement sont fire-and-forget, sans ack ;
 - il n'y a pas d'événement audio gateway → serveur : l'audio est une commande, et son état réel remonte via `STATE` ;
 - la porte est un capteur d'entrée, jamais dans `desiredState` ;
@@ -747,7 +749,7 @@ Le moteur ne voit que l'interface `IotPort`. Le raccordement se fait dans `app.t
 
 - Sémantique exacte de `null` dans `IotDesiredState` : « éteint/arrêté » ou « ne rien changer ».
 - `IotStateReport` existe dans `shared`, mais l'adapter serveur attend actuellement `IotDeviceState` pour `STATE`.
-- Pour l'instant un seul gateway est pris en charge ; le serveur sélectionne le premier socket connecté.
+- Un seul `gatewayId` est pris en charge : le serveur refuse une deuxième gateway avec un autre identifiant. Une reconnexion du même `gatewayId` remplace l'ancien socket.
 - La reprise audio après reconnexion ne gère pas encore de position dans la piste.
 
 ### 11.6 Perspective MQTT (information)

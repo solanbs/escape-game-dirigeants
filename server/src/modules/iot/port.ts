@@ -1,4 +1,4 @@
-import type { CueName, GatewayId, DeviceId, IotDeviceState } from '@escape/shared/iot'
+import type { CueName, GatewayId, DeviceId, IotCommandPayload, IotDeviceState } from '@escape/shared/iot'
 
 export type Unsubscribe = () => void
 
@@ -32,9 +32,17 @@ export type CodeResult = {
 // Supervision
 // ---------------------------------------------------------------------------
 
+export type IotCommandFailure = {
+    command: IotCommandPayload
+    error: string
+}
+
 export type IotCommandResult = {
     ok: boolean
     error?: string
+    /** Détails best effort des cues partiellement appliqués (aucun rollback). */
+    succeededCommands?: number
+    failures?: IotCommandFailure[]
 }
 
 export type IotStatus = {
