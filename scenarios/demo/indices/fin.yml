@@ -1,0 +1,8 @@
+# Messages du commanditaire, pour relancer l'équipe en fin de partie.
+
+- id: commanditaire-plans
+  type: message
+  utile: { after: maelSession.solved, before: plansPath.solved }
+  data:
+    de: Le commanditaire
+    texte: "Ce sont les plans aéro qui m'intéressent. Ne repartez pas sans eux."

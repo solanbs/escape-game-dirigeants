@@ -21,6 +21,8 @@ COPY shared/ shared/
 COPY server/ server/
 COPY client/ client/
 COPY iot-gateway/ iot-gateway/
+# Le front lit encore search.yaml au build (provisoire, cf. client/src/data/recherches.ts).
+COPY scenarios/ scenarios/
 
 RUN npm run build && npm run build:gateway
 
@@ -41,6 +43,9 @@ COPY --from=build /app/shared/dist ./shared/dist
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/iot-gateway/dist ./iot-gateway/dist
+
+# Les scénarios (YAML) sont lus par le serveur au démarrage (SCENARIO_DIR).
+COPY scenarios/ ./scenarios/
 
 EXPOSE 3000
 

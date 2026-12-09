@@ -1,102 +1,70 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import '@/styles/style_google.css'
-import { sites, type SiteId } from '@/data/fakeSite'
+import { estUneAdresse, normaliserAdresse } from '@/data/texte'
+import { effacerRecherche, rechercher } from '@/network/recherche'
+import { recherche } from '@/state/recherche'
+
 const pesquisa = ref('')
 const compteOuvert = ref(false)
 const ongletCompte = ref('compte')
 const estMaximisee = ref(true)
-const rechercheLancee = ref(false)
+const applicationsOuvertes = ref(false)
 
-type ResultatRecherche = {
-  id: string
-  motsCles: string[]
-  siteId: SiteId
-}
+/** `avecCourrier` : la tablette a-t-elle le courrier (écran, voir ecrans.ts) ? Sinon, pas d'accès à Gmail. */
+/** `ongletSite` : url de la page restée ouverte dans un autre onglet (null : aucun). */
+defineProps<{ avecCourrier: boolean; ongletSite?: string | null }>()
 
-const resultatsDisponibles: ResultatRecherche[] = [
-  {
-    id: 'porte-fonctionnement',
-    motsCles: ['porte', 'magnetique', 'electromagnetique', 'verrou'],
-    siteId: 'porte-fonctionnement',
-  },
-  {
-    id: 'porte-pannes',
-    motsCles: ['porte', 'magnetique', 'electromagnetique', 'verrou'],
-    siteId: 'porte-pannes',
-  },
-  {
-    id: 'porte-installation',
-    motsCles: ['porte', 'magnetique', 'electromagnetique', 'verrou'],
-    siteId: 'porte-installation',
-  },
-  {
-    id: 'porte-boite-depot',
-    motsCles: ['boite', 'dépôt', 'depot', 'porte', 'magnetique', 'voyant'],
-    siteId: 'porte-boite-depot',
-  },
-  {
-    id: 'alarme-entreprise',
-    motsCles: ['alarme', 'code', 'securite', 'nom entreprise'],
-    siteId: 'alarme-supersecure',
-  },
-  {
-    id: 'alarme-avis',
-    motsCles: ['alarme', 'securite', 'avis'],
-    siteId: 'alarme-annonce-occasion',
-  },
-  {
-    id: 'alarme-forum',
-    motsCles: ['alarme', 'code', 'securite', 'forum'],
-    siteId: 'alarme-forum-entraide',
-  },
-  {
-    id: 'alarme-guide-demarrage',
-    motsCles: ['alarme', 'supersecure', 'mise en service', 'notice'],
-    siteId: 'alarme-guide-demarrage',
-  },
-  {
-    id: 'alarme-leurre-codes',
-    motsCles: ['alarme', 'code', 'codes', 'securite'],
-    siteId: 'alarme-leurre-codes',
-  },
-  {
-    id: 'alarme-archives-notices',
-    motsCles: ['alarme', 'archive', 'notice', 'supersecure', 'v2'],
-    siteId: 'alarme-archives-notices',
-  },
-]
-
-defineEmits<{
+const emit = defineEmits<{
   close: []
-  openSite: [siteId: SiteId]
+  /** url de la page cliquée : App.vue la demande au serveur (page:watch). */
+  openSite: [url: string]
+  openMail: []
+  /** × de l'onglet de la page : on ferme cet onglet. */
+  fermerOnglet: []
 }>()
 
-const lancerRecherche = () => {
-  rechercheLancee.value = pesquisa.value.trim().length > 0
+/**
+ * Barre d'adresse de Google, comme dans un vrai navigateur : une adresse
+ * (« leboncoin.fr/… ») ouvre la page, un autre texte lance une recherche.
+ */
+const adresse = ref('google.fake')
+function allerA() {
+  const texte = adresse.value.trim()
+  const url = normaliserAdresse(texte)
+  adresse.value = 'google.fake'
+  if (!texte || url.startsWith('google')) return
+  if (estUneAdresse(texte)) return emit('openSite', url)
+  pesquisa.value = texte
+  lancerRecherche()
 }
 
-const requeteNormalisee = computed(() =>
-  pesquisa.value
-    .toLocaleLowerCase('fr-FR')
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, ''),
-)
-
-const resultats = computed(() =>
-  resultatsDisponibles.filter((resultat) =>
-    resultat.motsCles.some((motCle) => requeteNormalisee.value.includes(motCle)),
-  ),
-)
+/**
+ * La recherche se fait sur le SERVEUR (network/recherche.ts, message `search`) :
+ * il compare la saisie aux mots-clés de search.yaml, qui ne quittent jamais le
+ * serveur, et renvoie seulement les résultats que cette tablette a le droit de voir.
+ * Les résultats arrivent dans state/recherche.ts.
+ */
+function lancerRecherche() {
+  const saisie = pesquisa.value.trim()
+  if (saisie) rechercher(saisie)
+  else effacerRecherche()
+}
 </script>
 
 <template>
   <div class="browser-window" :class="{ 'browser-window--maximized': estMaximisee }">
     <div class="browser-tabs">
-      <button class="browser-tab browser-tab--active" type="button" @click="$emit('close')">
+      <!-- Un clic sur un onglet le sélectionne ; seul son × le ferme. -->
+      <button class="browser-tab browser-tab--active" type="button">
         <span class="browser-tab__logo">G</span>
         <span>Google</span>
-        <span class="browser-tab__close" aria-hidden="true">×</span>
+        <span class="browser-tab__close" role="button" aria-label="Fermer l'onglet" @click.stop="$emit('close')">×</span>
+      </button>
+      <button v-if="ongletSite" class="browser-tab" type="button" @click="$emit('openSite', ongletSite)">
+        <span class="browser-tab__logo browser-tab__logo--site">🌐</span>
+        <span>{{ ongletSite.split('/')[0] }}</span>
+        <span class="browser-tab__close" role="button" aria-label="Fermer l'onglet" @click.stop="$emit('fermerOnglet')">×</span>
       </button>
       <button class="browser-tab__new" type="button" aria-label="Nouvel onglet">+</button>
       <div class="browser-window__controls">
@@ -110,128 +78,142 @@ const resultats = computed(() =>
       <button type="button" aria-label="Retour">←</button>
       <button type="button" aria-label="Avancer">→</button>
       <button type="button" aria-label="Actualiser">↻</button>
-      <div class="browser-address">
-        <span>🔒</span>
-        <span>google.fake</span>
-      </div>
+      <form class="browser-address" @submit.prevent="allerA">
+        <span aria-hidden="true">🔒</span>
+        <input
+          v-model="adresse"
+          class="browser-address__saisie"
+          type="text"
+          aria-label="Adresse"
+          spellcheck="false"
+          autocomplete="off"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+      </form>
       <button type="button" aria-label="Favoris">☆</button>
       <button type="button" aria-label="Menu">⋮</button>
     </div>
 
-  <div class="google-page">
-    <header class="google-header">
-      <a href="#" class="header-link">Gmail</a>
-      <a href="#" class="header-link">Images</a>
-      <button class="apps-button" aria-label="Applications Google">
-        <svg focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-          <path d="M6,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM16,6c0,1.1 0.9,2 2,2s2,-0.9 2,-2 -0.9,-2 -2,-2 -2,0.9 -2,2zM12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2z"></path>
-        </svg>
-      </button>
-      <button
-        class="profile-avatar"
-        type="button"
-        aria-label="Ouvrir le compte des attaquants"
-        @click="compteOuvert = !compteOuvert"
-      >
-        A
-      </button>
-
-      <section v-if="compteOuvert" class="account-panel" aria-label="Compte Google des attaquants">
-        <div class="account-panel__identity">
-          <div class="account-panel__avatar">A</div>
-          <strong>Les attaquants</strong>
-          <span>attaquants@google.fake</span>
-        </div>
-
-        <div class="account-panel__tabs" role="tablist" aria-label="Options du compte">
-          <button
-            v-for="onglet in [
-              { id: 'compte', label: 'Compte' },
-              { id: 'activite', label: 'Activité' },
-              { id: 'securite', label: 'Sécurité' },
-            ]"
-            :key="onglet.id"
-            class="account-panel__tab"
-            :class="{ 'account-panel__tab--active': ongletCompte === onglet.id }"
-            type="button"
-            role="tab"
-            :aria-selected="ongletCompte === onglet.id"
-            @click="ongletCompte = onglet.id"
-          >
-            {{ onglet.label }}
-          </button>
-        </div>
-
-        <p v-if="ongletCompte === 'compte'" class="account-panel__content">
-          Compte utilisé par l'équipe des attaquants.
-        </p>
-        <p v-else-if="ongletCompte === 'activite'" class="account-panel__content">
-          Dernière activité : recherche confidentielle.
-        </p>
-        <p v-else class="account-panel__content">
-          La sécurité du compte est renforcée.
-        </p>
-      </section>
-    </header>
-
-    <main class="google-main">
-      <div class="logo-container">
-        <h1 class="google-logo">Google</h1>
-      </div>
-
-      <div class="search-container">
-        <div class="search-bar">
-          <span class="search-icon-left">+</span>
-          <input 
-            type="text" 
-            v-model="pesquisa" 
-            class="search-input" 
-            placeholder="Rechercher"
-            aria-label="Recherche Google"
-            @keyup.enter="lancerRecherche"
-            autofocus 
-          />
-          <button class="search-submit" type="button" @click="lancerRecherche">Rechercher</button>
-        </div>
-      </div>
-
-      <div class="search-buttons">
-        <button class="btn" type="button" @click="lancerRecherche">Recherche Google</button>
-        <button class="btn">J'ai de la chance</button>
-      </div>
-
-      <section v-if="rechercheLancee" class="search-results" aria-label="Résultats de recherche">
-        <p class="search-feedback">
-          Résultats de recherche pour : <strong>{{ pesquisa }}</strong>
-        </p>
-        <button
-          v-for="resultat in resultats"
-          :key="resultat.id"
-          class="search-result"
-          type="button"
-          @click="$emit('openSite', resultat.siteId)"
-        >
-          <span class="search-result__url">{{ sites[resultat.siteId].domaine }}</span>
-          <strong>{{ sites[resultat.siteId].titre }}</strong>
-          <span>{{ sites[resultat.siteId].introduction }}</span>
+    <div class="google-page">
+      <header class="google-header">
+        <a v-if="avecCourrier" href="#" class="header-link" @click.prevent="$emit('openMail')">Gmail</a>
+        <a href="#" class="header-link">Images</a>
+        <!-- La grille d'applications ne contient que Gmail : masquée sans courrier. -->
+        <button v-if="avecCourrier" class="apps-button" type="button" aria-label="Applications Google" @click="applicationsOuvertes = !applicationsOuvertes">
+          <svg focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+            <path d="M6,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM6,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM16,6c0,1.1 0.9,2 2,2s2,-0.9 2,-2 -0.9,-2 -2,-2 -2,0.9 -2,2zM12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,14c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,20c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2z"></path>
+          </svg>
         </button>
-        <p v-if="resultats.length === 0" class="search-no-result">
-          Aucun résultat pertinent trouvé pour cette recherche.
-        </p>
-      </section>
+        <section v-if="avecCourrier && applicationsOuvertes" class="google-apps" aria-label="Applications Google">
+          <button type="button" @click="$emit('openMail'); applicationsOuvertes = false">
+            <strong>✉️</strong>
+            <span>Gmail</span>
+          </button>
+        </section>
+        <button
+          class="profile-avatar"
+          type="button"
+          aria-label="Ouvrir le compte des attaquants"
+          @click="compteOuvert = !compteOuvert"
+        >
+          A
+        </button>
 
-      <div class="language-offer">
-        Disponible sur Google en : <a href="#">français</a>
-      </div>
-    </main>
+        <section v-if="compteOuvert" class="account-panel" aria-label="Compte Google des attaquants">
+          <div class="account-panel__identity">
+            <div class="account-panel__avatar">A</div>
+            <strong>Les attaquants</strong>
+            <span>attaquants@google.fake</span>
+          </div>
 
-    <footer class="google-footer">
-      <div class="footer-location">France</div>
-    </footer>
-  </div>
+          <div class="account-panel__tabs" role="tablist" aria-label="Options du compte">
+            <button
+              v-for="onglet in [
+                { id: 'compte', label: 'Compte' },
+                { id: 'activite', label: 'Activité' },
+                { id: 'securite', label: 'Sécurité' },
+              ]"
+              :key="onglet.id"
+              class="account-panel__tab"
+              :class="{ 'account-panel__tab--active': ongletCompte === onglet.id }"
+              type="button"
+              role="tab"
+              :aria-selected="ongletCompte === onglet.id"
+              @click="ongletCompte = onglet.id"
+            >
+              {{ onglet.label }}
+            </button>
+          </div>
+
+          <p v-if="ongletCompte === 'compte'" class="account-panel__content">
+            Compte utilisé par l'équipe des attaquants.
+          </p>
+          <p v-else-if="ongletCompte === 'activite'" class="account-panel__content">
+            Dernière activité : recherche confidentielle.
+          </p>
+          <p v-else class="account-panel__content">
+            La sécurité du compte est renforcée.
+          </p>
+        </section>
+      </header>
+
+      <main class="google-main">
+        <div class="logo-container">
+          <h1 class="google-logo">Google</h1>
+        </div>
+
+        <div class="search-container">
+          <div class="search-bar">
+            <span class="search-icon-left">+</span>
+            <input
+              type="text"
+              v-model="pesquisa"
+              class="search-input"
+              placeholder="Rechercher"
+              aria-label="Recherche Google"
+              @keyup.enter="lancerRecherche"
+              autofocus
+            />
+            <button class="search-submit" type="button" @click="lancerRecherche">Rechercher</button>
+          </div>
+        </div>
+
+        <div class="search-buttons">
+          <button class="btn" type="button" @click="lancerRecherche">Recherche Google</button>
+          <!-- Décoratif (décision d'équipe) : les mots-clés restent sur le serveur, rien à tirer au hasard. -->
+          <button class="btn" type="button">J'ai de la chance</button>
+        </div>
+
+        <section v-if="recherche.statut !== 'aucune'" class="search-results" aria-label="Résultats de recherche">
+          <p class="search-feedback">
+            Résultats de recherche pour : <strong>{{ recherche.saisie }}</strong>
+          </p>
+          <p v-if="recherche.statut === 'en-cours'" class="search-no-result">Recherche…</p>
+          <!-- Le serveur décide si la page existe : sinon, le navigateur affiche une 404. -->
+          <button
+            v-for="r in recherche.statut === 'faite' ? recherche.resultats : []"
+            :key="r.url"
+            class="search-result"
+            type="button"
+            @click="$emit('openSite', r.url)"
+          >
+            <span class="search-result__url">{{ r.url }}</span>
+            <strong>{{ r.title }}</strong>
+            <span>{{ r.snippet }}</span>
+          </button>
+          <p v-if="recherche.statut === 'faite' && recherche.resultats.length === 0" class="search-no-result">
+            Aucun résultat pertinent trouvé pour cette recherche.
+          </p>
+        </section>
+
+        <div class="language-offer">
+          Disponible sur Google en : <a href="#">français</a>
+        </div>
+      </main>
+
+      <footer class="google-footer">
+        <div class="footer-location">France</div>
+      </footer>
+    </div>
   </div>
 </template>
-
-<style scoped>
-
-</style>

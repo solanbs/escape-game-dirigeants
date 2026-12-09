@@ -169,6 +169,38 @@
   background-color: rgba(255, 255, 255, 0.039);
 }
 
+.google-apps {
+  position: absolute;
+  z-index: 4;
+  top: 64px;
+  right: 62px;
+  width: 120px;
+  padding: 8px;
+  border: 1px solid #5f6368;
+  border-radius: 12px;
+  background: #303134;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.google-apps button {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #e8eaed;
+  cursor: pointer;
+  font: inherit;
+}
+
+.google-apps button:hover {
+  background: #3c4043;
+}
+
 .profile-avatar {
   width: 32px;
   height: 32px;
@@ -500,4 +532,16 @@
   .google-logo {
     font-size: 4rem;
   }
+}
+/* Champ de la barre d'adresse (BarreNavigateur, FakeGoogle) : on tape une adresse. */
+.browser-address__saisie {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
 }

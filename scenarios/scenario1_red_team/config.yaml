@@ -1,0 +1,18 @@
+# Config du scénario Carbona Racing Team : rôles, mots de passe, nombre de joueurs.
+# Le MJ n'est pas ici : ce n'est pas un rôle (son mot de passe est dans .env).
+# Format : docs/architecture.md, section 5.5.
+#
+# Mots de passe simples, pour les essais. À changer avant une vraie session.
+
+roles:
+  master:
+    mot_de_passe: "master123"
+    ecran: bureau
+    joueurs: { min: 1, max: 1 }
+
+  ops:
+    mot_de_passe: "ops123"
+    # Écran en lecture seule (navigateur, fichiers) : les ops cherchent et lisent,
+    # le master agit (courrier, codes). Écrans possibles : architecture.md §5.5.
+    ecran: bureau-lecture
+    joueurs: { min: 1, max: 4 }

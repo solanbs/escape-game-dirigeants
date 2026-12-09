@@ -1,0 +1,19 @@
+# Déroulé du scénario Carbona Racing Team (format : docs/architecture.md, section 5.2).
+#
+# POUR L'INSTANT : seulement le navigateur, pour pouvoir charger le scénario,
+# connecter les tablettes et lire les pages. Les énigmes (alarme, porte, session
+# de Maël, élévation de privilèges, exfiltration) sont à écrire ici par l'équipe
+# scénario : voir templates/scenario.yaml (types de nœuds et exemples) et
+# scenarios/demo/scenario.yaml (un déroulé complet).
+#
+# Les solutions (codes, mots de passe) ne vont QUE dans ce fichier, jamais dans une page.
+
+title: Carbona Racing Team (red team)
+
+nodes:
+  browser:
+    type: App
+    config: { title: Navigateur, app: Browser }
+    visible: { roles: [master, ops] }
+
+links: []

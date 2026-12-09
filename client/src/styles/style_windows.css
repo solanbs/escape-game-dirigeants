@@ -6,19 +6,32 @@
   background: url('../../assets/fond_windows.jpeg') center / cover no-repeat;
 }
 
+/*
+ * Bureau : les icônes se rangent comme sous Windows, en colonnes de haut en bas.
+ * Quand une colonne est pleine, elles passent à la colonne suivante (grid-auto-flow:
+ * column) au lieu de glisser sous la barre des tâches. La hauteur du bureau s'arrête
+ * donc au-dessus de la barre des tâches (3.5rem).
+ */
 .windows-page__desktop {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1.4rem;
-  min-height: calc(100vh - 3.8rem);
-  padding: 6rem 1.5rem 4.5rem;
+  box-sizing: border-box;
+  height: calc(100% - 3.5rem);
+  padding: 1rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(auto-fill, 6rem);
+  grid-auto-columns: 6rem;
+  gap: 0.4rem;
+  align-content: start;
+  justify-content: start;
 }
 
 .desktop-icon {
   display: flex;
-  width: 5.5rem;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
   flex-direction: column;
   align-items: center;
   gap: 0.45rem;
@@ -183,17 +196,6 @@
 }
 
 @media (max-width: 600px) {
-  .navigation {
-    width: calc(100% - 2rem);
-    justify-content: center;
-  }
-
-  .navigation__bouton {
-    flex: 1;
-    padding-inline: 0.45rem;
-    font-size: 0.72rem;
-  }
-
   .windows-page__welcome {
     padding: 1.5rem;
   }

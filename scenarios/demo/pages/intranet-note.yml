@@ -1,0 +1,15 @@
+# Scénario de démonstration du back : une page réservée au master.
+
+url: intranet.carbona-racing.fr/notes/acces-bureaux
+template: Article
+visible: { roles: [master] }
+onglet:
+  icone: "🔒"
+
+data:
+  site:
+    nom: Intranet Carbona
+  titre: Accès aux bureaux
+  corps:
+    - type: paragraphe
+      texte: Note interne réservée au personnel. Les badges des anciens salariés sont désactivés sous 48 h.

@@ -1,157 +1,235 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import Fenetre from '@/components/Fenetre.vue'
-import BureauWindows from '@/components/BureauWindows.vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
+import MailThread from '@/components/MailThread.vue'
+import Notifications from '@/components/Notifications.vue'
+import Timer from '@/components/Timer.vue'
 import FakeGoogle from '@/components/FakeGoogle.vue'
-import FakeSite from '@/components/FakeSite.vue'
-import FakeAlarmeSuperSecure from '@/components/FakeAlarmeSuperSecure.vue'
-import FakeAlarmeAnnonce from '@/components/FakeAlarmeAnnonce.vue'
-import FakeAlarmeArchive from '@/components/FakeAlarmeArchive.vue'
-import FakeAlarmeForum from '@/components/FakeAlarmeForum.vue'
-import FakeAlarmeGuide from '@/components/FakeAlarmeGuide.vue'
-import FakeAlarmeLeurre from '@/components/FakeAlarmeLeurre.vue'
-import FakePorteMagnetiqueFonctionnement from '@/components/FakePorteMagnetiqueFonctionnement.vue'
-import FakePorteMagnetiquePannes from '@/components/FakePorteMagnetiquePannes.vue'
-import FakePorteMagnetiqueBoite from '@/components/FakePorteMagnetiqueBoite.vue'
-import FakePorteMagnetiqueLeurre from '@/components/FakePorteMagnetiqueLeurre.vue'
-import type { SiteId } from '@/data/fakeSite'
-import { api } from '@/services/api'
-import { connect, game, testAnswer } from '@/stores/game'
+import FakeMail from '@/components/FakeMail.vue'
+import PageAnnonce from '@/components/PageAnnonce.vue'
+import PageArticle from '@/components/PageArticle.vue'
+import PageFacebook from '@/components/PageFacebook.vue'
+import PageFictive from '@/components/PageFictive.vue'
+import PageForum from '@/components/PageForum.vue'
+import PageIndexFile from '@/components/PageIndexFile.vue'
+import Page404 from '@/components/Page404.vue'
+import PageLinkedin from '@/components/PageLinkedin.vue'
+import PageSite from '@/components/PageSite.vue'
+import { ecranDe, type Appli } from '@/ecrans'
+import { reprendreConnexion, seDeconnecter } from '@/network/connexion'
+import { fermerPage, ouvrirPage as demanderPage } from '@/network/pages'
+import { pageOuverte } from '@/state/pages'
+import BackOffice from '@/shells/BackOffice.vue'
+import Connexion from '@/shells/Connexion.vue'
+import SalleAttente from '@/shells/SalleAttente.vue'
+import { connexion } from '@/state/connexion'
 
-const ouverte = ref(true)
-const page = ref<'jeu' | 'windows' | 'google' | 'site'>('jeu')
-const siteId = ref<SiteId>('porte-fonctionnement')
-const ping = ref('en attente…')
+/** Écran affiché dans l'application. On arrive sur le bureau. */
+const page = ref<'windows' | 'google' | 'mail' | 'site'>('windows')
 
-onMounted(async () => {
-  connect()
+/**
+ * Applications de cette tablette, d'après l'écran que config.yaml donne à son rôle
+ * (`connexion.ecran`, voir ecrans.ts). Le front ne connaît aucun rôle.
+ */
+/** L'écran indiqué par config.yaml pour ce rôle (ecrans.ts) : son composant et ses applications. */
+const ecran = computed(() => ecranDe(connexion.ecran))
+const applis = computed(() => ecran.value.applis)
 
-  try {
-    const res = await api.ping()
-    ping.value = res.ok ? `ok — uptime ${res.uptime.toFixed(1)} s` : 'ko'
-  } catch {
-    ping.value = 'injoignable (le serveur tourne-t-il sur le port 3000 ?)'
-  }
+/**
+ * Les nœuds de la vue (connexion.vue.nodes) : un composant par `type`, comme
+ * ENVELOPPES pour les templates de page. Les nœuds App n'y sont pas : ce seront
+ * les icônes du bureau (Application.vue), quand le bureau sera construit depuis la vue.
+ */
+const NOEUDS: Record<string, Component> = { MailThread, Timer }
+/** Types affichés ailleurs : PasswordLock → une icône et une fenêtre sur le bureau ; App → plus tard. */
+const TYPES_AILLEURS = ['PasswordLock', 'App']
+
+const noeuds = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type in NOEUDS))
+/** Les champs de saisie : donnés au bureau, qui les ouvre dans des fenêtres. */
+const verrous = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type === 'PasswordLock'))
+
+// Un type que le front ne connaît pas (nouveau nœud côté serveur) : ignoré, signalé une fois.
+const typesSignales = new Set<string>()
+watch(
+  () => connexion.vue?.nodes,
+  (nodes) => {
+    for (const { type } of nodes ?? []) {
+      if (type in NOEUDS || TYPES_AILLEURS.includes(type) || typesSignales.has(type)) continue
+      typesSignales.add(type)
+      console.warn(`Nœud de type « ${type} » inconnu du front : ajouter son composant dans la table NOEUDS de client/src/App.vue`)
+    }
+  },
+  { immediate: true },
+)
+const peut = (appli: Appli) => applis.value.includes(appli)
+
+/**
+ * Enveloppe à utiliser pour chaque template (champ `template` de la page reçue).
+ * Pour un nouveau template : créer son enveloppe Page<Nom>.vue (prop `page`) et l'ajouter ici.
+ * Un template absent de cette table (faute de frappe…) est affiché par PageFictive,
+ * qui montre un message « template inconnu » au lieu d'un écran vide.
+ */
+const ENVELOPPES: Record<string, Component> = {
+  Annonce: PageAnnonce,
+  Article: PageArticle,
+  Facebook: PageFacebook,
+  Forum: PageForum,
+  IndexFile: PageIndexFile,
+  Linkedin: PageLinkedin,
+  Site: PageSite,
+}
+
+/** Enveloppe de la page reçue du serveur (state/pages.ts) ; PageFictive si template inconnu. */
+const enveloppe = computed(() => {
+  const recue = pageOuverte.page
+  return recue ? (ENVELOPPES[recue.template] ?? PageFictive) : null
+})
+
+/** Clic sur un résultat Google : on demande la page au serveur (page:watch). */
+function ouvrirPage(url: string) {
+  demanderPage(url)
+  page.value = 'site'
+}
+
+/** Url de la page restée ouverte dans son onglet pendant qu'on est sur Google. */
+const ongletSite = ref<string | null>(null)
+
+/** Clic sur l'onglet Google : l'onglet de la page reste, on arrête de la regarder (page:unwatch). */
+function allerSurGoogle() {
+  ongletSite.value = pageOuverte.url || null
+  fermerPage()
+  page.value = 'google'
+}
+
+/** × de l'onglet de la page : l'onglet disparaît, retour à Google. */
+function retourGoogle() {
+  ongletSite.value = null
+  fermerPage()
+  page.value = 'google'
+}
+
+/** Le back-office du MJ a son propre portail : l'adresse /backoffice. */
+const estBackOffice = window.location.pathname.startsWith('/backoffice')
+
+onMounted(() => {
+  if (estBackOffice) return
+  // Un jeton gardé (page rechargée) : on se reconnecte sans redemander le mot de passe.
+  reprendreConnexion()
 })
 </script>
 
 <template>
-  <div class="application">
-    <nav class="navigation" aria-label="Navigation entre les pages">
-      <button
-        class="navigation__bouton"
-        :class="{ 'navigation__bouton--actif': page === 'jeu' }"
-        type="button"
-        @click="page = 'jeu'"
-      >
-        Page actuelle
-      </button>
-      <button
-        class="navigation__bouton"
-        :class="{ 'navigation__bouton--actif': page === 'windows' || page === 'google' || page === 'site' }"
-        type="button"
-        @click="page = 'windows'"
-      >
-        Bureau Windows 11
-      </button>
-    </nav>
+  <!-- Portail du MJ : /backoffice -->
+  <BackOffice v-if="estBackOffice" />
 
-    <main v-if="page === 'jeu'" class="bureau">
-    <Fenetre v-if="ouverte" title="Poste de travail" @close="ouverte = false">
-      <p class="ligne">
-        API <code>/api/ping</code> : <strong>{{ ping }}</strong>
-      </p>
+  <!-- Tant que le serveur n'a pas accepté la tablette : l'écran de connexion. -->
+  <Connexion v-else-if="connexion.statut !== 'connectee'" />
 
-      <p class="ligne">
-        Temps réel :
-        <strong :class="game.connected ? 'etat--on' : 'etat--off'">
-          {{ game.connected ? 'connecté' : 'déconnecté' }}
-        </strong>
-      </p>
+  <!-- Connectée, partie pas encore lancée (ou en pause) : la salle d'attente. -->
+  <SalleAttente v-else-if="connexion.partie?.statut !== 'running'" />
 
-      <button class="bouton" type="button" @click="testAnswer">Envoyer une réponse de test</button>
-      <p v-if="game.lastMessage" class="ligne">{{ game.lastMessage }}</p>
-
-      <h2 class="journal__titre">Journal</h2>
-      <ul class="journal">
-        <li v-for="(entry, index) in game.events" :key="index">{{ entry }}</li>
-        <li v-if="game.events.length === 0" class="journal__vide">Aucun événement reçu</li>
-      </ul>
-    </Fenetre>
-
-    <button v-else class="bouton bouton--relance" type="button" @click="ouverte = true">
-      Rouvrir la fenêtre
+  <div v-else class="application">
+    <!-- Quitter la partie : sur le bureau seulement. Les fenêtres (navigateur, courrier)
+         couvrent l'écran et ont leur propre croix en haut à droite. -->
+    <button
+      v-if="page === 'windows'"
+      class="quitter"
+      type="button"
+      title="Se déconnecter de la partie"
+      @click="seDeconnecter"
+    >
+      <span aria-hidden="true">⏻</span> Quitter
     </button>
-    </main>
 
-    <BureauWindows v-else-if="page === 'windows'" @back="page = 'jeu'" @google="page = 'google'" />
+    <!-- Notifications du journal : par-dessus tout (bureau, Google, pages, courrier) -->
+    <Notifications />
+
+    <!-- Provisoire : les nœuds de la vue (mails, comptes à rebours), par-dessus le
+         bureau. Plus tard, chacun ira à sa place (courrier…). Les champs de saisie,
+         eux, sont des fenêtres du bureau (verrous). -->
+    <aside v-if="page === 'windows' && noeuds.length" class="noeuds">
+      <component :is="NOEUDS[node.type]" v-for="node in noeuds" :key="node.id" :node="node" />
+    </aside>
+
+    <!-- Écran d'arrivée : celui que config.yaml donne à ce rôle (ecrans.ts) -->
+    <component
+      :is="ecran.affichage"
+      v-if="page === 'windows'"
+      :applis="applis"
+      :verrous="verrous"
+      @google="page = 'google'"
+      @mail="page = 'mail'"
+    />
 
     <FakeGoogle
       v-else-if="page === 'google'"
+      :avec-courrier="peut('courrier')"
+      :onglet-site="ongletSite"
       @close="page = 'windows'"
-      @open-site="(id) => { siteId = id; page = 'site' }"
+      @fermer-onglet="ongletSite = null"
+      @open-mail="page = 'mail'"
+      @open-site="ouvrirPage"
     />
 
-    <FakePorteMagnetiqueFonctionnement
-      v-else-if="siteId === 'porte-fonctionnement'"
-      :site-id="siteId"
-      @back="page = 'google'"
+    <FakeMail
+      v-else-if="page === 'mail' && peut('courrier')"
+      @close="page = 'windows'"
+      @badge-obtenu="() => {}"
     />
 
-    <FakePorteMagnetiquePannes
-      v-else-if="siteId === 'porte-pannes'"
-      :site-id="siteId"
-      @back="page = 'google'"
+    <!-- Pages fictives : la page vient du serveur (state/pages.ts). :key = une nouvelle
+         enveloppe à chaque page (sinon deux articles de suite garderaient l'ancienne). -->
+    <component
+      :is="enveloppe"
+      v-else-if="enveloppe && pageOuverte.statut === 'affichee' && pageOuverte.page"
+      :key="pageOuverte.page.url"
+      :page="pageOuverte.page"
+      @back="retourGoogle"
+      @google="allerSurGoogle"
     />
 
-    <FakePorteMagnetiqueLeurre
-      v-else-if="siteId === 'porte-installation'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakePorteMagnetiqueBoite
-      v-else-if="siteId === 'porte-boite-depot'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeSuperSecure
-      v-else-if="siteId === 'alarme-supersecure'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeAnnonce
-      v-else-if="siteId === 'alarme-annonce-occasion'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeArchive
-      v-else-if="siteId === 'alarme-archives-notices'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeForum
-      v-else-if="siteId === 'alarme-forum-entraide'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeGuide
-      v-else-if="siteId === 'alarme-guide-demarrage'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeAlarmeLeurre
-      v-else-if="siteId === 'alarme-leurre-codes'"
-      :site-id="siteId"
-      @back="page = 'google'"
-    />
-
-    <FakeSite v-else :site-id="siteId" @back="page = 'google'" />
+    <!-- Chargement, page introuvable (ok: false) ou disparue (page: null) -->
+    <Page404 v-else @back="retourGoogle" @google="allerSurGoogle" />
   </div>
 </template>
+
+<style scoped>
+/* Provisoire : la liste des nœuds de la vue, à droite sous « Quitter ». */
+.noeuds {
+  position: fixed;
+  z-index: 20;
+  top: 4.5rem;
+  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(22rem, calc(100% - 2rem));
+  max-height: calc(100% - 9rem);
+  overflow-y: auto;
+}
+
+/* Bouton « Quitter » : en haut à droite, au-dessus du bureau (z-index du bureau : 1 à 10). */
+.quitter {
+  position: fixed;
+  z-index: 20;
+  top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  right: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(15, 23, 35, 0.8);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.quitter:hover {
+  background: #c62828;
+  border-color: #c62828;
+}
+</style>

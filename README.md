@@ -1,57 +1,63 @@
 # Escape game dirigeants
 
-Squelette minimal : un serveur Node (Express + socket.io) qui sert le front Vue
-et porte le moteur de jeu. Le front et le back sont séparés dans le code, pas
-dans le déploiement.
+Escape game de sensibilisation à la cybersécurité. Un serveur Node (Express + Socket.IO) sert le front (Vue 3) et fait tourner le moteur de jeu ; un processus séparé, `iot-gateway`, pilote le matériel.
+
+La documentation est dans [docs/](./docs/README.md). Les règles de travail communes (architecture à respecter, vérifications avant chaque push) sont dans [CLAUDE.md](./CLAUDE.md).
 
 ## Lancer en développement
 
 ```bash
 npm install
-npm run dev
+cp .env.example .env      # puis ajuster si besoin
+npm run dev               # shared + serveur + front
+npm run dev:demo          # idem, avec une partie de démonstration déjà lancée (code DEMO)
 ```
 
-- Front : http://localhost:5173 (Vite, rechargement à chaud)
-- API : http://localhost:3000
+Pour jouer : le MJ ouvre **http://localhost:5173/backoffice**, se connecte (identifiant `mj`, mot de passe `GM_PASSWORD` du `.env`, obligatoire), charge un scénario et lance la partie. Les tablettes ouvrent **http://localhost:5173** et saisissent le code de la partie et le mot de passe de leur rôle (`scenarios/<scénario>/config.yaml`).
 
-Vite proxifie `/api` et `/socket.io` vers le serveur : aucune URL en dur, aucun CORS.
+```bash
+npm run dev:gateway       # dans un autre terminal, si on teste l'IoT
+```
+
+- Front : http://localhost:5173 (Vite, rechargement à chaud ; `/api` et `/socket.io` sont redirigés vers le serveur)
+- Serveur : http://localhost:3000
+
+## Vérifier
+
+```bash
+npm test          # tests du serveur et du gateway
+npm run typecheck # vérification TypeScript de tous les paquets
+npm run demo      # une partie du scénario de démonstration, jouée dans le terminal
+npm run tablette -w @escape/server -- ops123   # une fausse tablette connectée au serveur
+npm run check        # typecheck + tests + build
+npm run check:docker # images Docker, démarrage et vérifications : obligatoire avant chaque push
+```
+
+Deux scénarios se chargent depuis le back-office : la démo du moteur et Carbona Racing Team (red team, 1 master + 4 ops, énigmes pas encore branchées). Les mots de passe des rôles sont dans le `config.yaml` de chacun. Le faux MJ : `npm run mj -w @escape/server -- etat | charger demo "Équipe" | lancer | terminer`.
+
+La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm run check` et `npm run check:docker` sur chaque push sur `main` et chaque pull request.
 
 ## Lancer avec Docker
 
 ```bash
+cp .env.example .env      # docker compose y lit IOT_GATEWAY_TOKEN, IOT_AUDIO_DRIVER…
 docker compose up --build
 ```
 
-- Site : http://localhost:3000
-
-Le serveur y sert `client/dist` et le WebSocket sur le même port. `./data` est
-monté dans le conteneur pour accueillir la future base SQLite.
+- `game` : le serveur sert le front compilé et le WebSocket sur http://localhost:3000, avec le scénario indiqué par `SCENARIO_DIR` (par défaut `scenarios/demo`).
+- `gateway` : le processus IoT. Sans enceinte branchée, mettre `IOT_AUDIO_DRIVER=fake` dans `.env`.
+- Les conteneurs sont à l'heure de Paris (`TZ`), pour les logs et les ids de session.
+- `./data` est monté : la base SQLite des parties y est (`data/sessions.sqlite`). Un redémarrage du serveur reprend la partie en cours. Pour repartir de zéro, le MJ termine la partie depuis le back-office (ou on supprime ce fichier, serveur arrêté).
 
 ## Structure
 
 ```
-shared/   types et noms d'événements communs (contrat front ↔ back)
-server/   Express, socket.io, moteur de jeu (game.ts = seul dépositaire des réponses)
-client/   Vue 3 + Vite + TypeScript
-data/     volume persistant (vide pour l'instant)
+docs/          documentation (voir docs/README.md)
+scenarios/     les scénarios : déroulé, pages, recherches, config (YAML)
+templates/     gabarits YAML vierges pour écrire les pages et le déroulé
+shared/        contrats communs au serveur, au front et au gateway
+server/        serveur et moteur de jeu (server/src/modules/)
+client/        front Vue 3 + Vite
+iot-gateway/   processus qui pilote le matériel
+data/          volume persistant
 ```
-
-## Où brancher la suite
-
-| Besoin | Fichier |
-|---|---|
-| Scénario, énigmes, réponses | `server/src/game.ts` |
-| Base SQLite | nouveau `server/src/db.ts` + `./data` déjà monté |
-| Objets connectés (ESP32, relais) | namespace `/iot` dans `server/src/realtime.ts` |
-| Nouvelles routes HTTP | `server/src/index.ts` |
-| État de jeu côté front | `client/src/stores/game.ts` |
-| Fenêtres du faux bureau | `client/src/components/` |
-
-## Vérifier que la chaîne fonctionne
-
-La fenêtre affiche :
-
-- `API /api/ping : ok` → le front parle au back ;
-- `Temps réel : connecté` → socket.io est passé ;
-- le bouton de test envoie `admin` pour `puzzle-1` et doit faire apparaître
-  `énigme résolue` et `iot → relay on` dans le journal.

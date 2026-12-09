@@ -60,7 +60,8 @@ Ils récupèrent ensuite le badge qui leur permet d'entrer dans les bureaux.
 
 Une fois le remote shell installé, les attaquants sortent des bureaux de l'écurie et retournent dans leur camionette. La fin du scénario se déroule uniquement sur les ordinateurs / tablettes.
 
-- **EoP** (Elévation de privilèges) via **GTFOBins**
+- shell simplifié où ils récupérent des infos de version d'un logiciel puis recherche de la cve sur internet et ensuite exploitation de la cve pour obtenir un shell root sur le serveur de l'entreprise.
+- ou **EoP** (Elévation de privilèges) via **GTFOBins**
 
 ### Étape 6 : Vol de données / TO DO
 
