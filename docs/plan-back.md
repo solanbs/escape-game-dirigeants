@@ -24,6 +24,7 @@
 | Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
 | Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
 | Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front lit encore `search.yaml` (à brancher sur `network/recherche.ts`) |
+| Images des pages : chemin dans `assets/` du scénario vérifié au chargement, remplacé par son adresse ; le serveur sert seulement `assets/` sous `/medias/<scénario>/…` | ✅ testé, essayé dans Docker ; une photo dans la démo (LinkedIn de David) |
 | Raccordement IoT | ❌ étape 10 (responsable IoT) |
 | Sauvegarde SQLite : un redémarrage en pleine partie reprend tout, jetons des tablettes compris (étape 11) | ✅ testé, essayé dans Docker (`docker compose restart game`) |
 
@@ -408,6 +409,7 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 
 - ✅ Anciens types retirés de `shared/src/index.ts` (`Team`, `AnswerRequest`, `SOCKET_EVENTS`, `PUZZLE_SOLVED`…) : plus personne ne les utilisait.
 - ✅ Règles vérifiées automatiquement, sans dépendance de plus (`server/test/architecture.test.ts`, lancé par `npm test`) : un module n'en importe un autre que par son `index.ts` ; la timeline est pure (ni entrée/sortie, ni minuteur, ni `Date`, ni autre module) ; pas de `console.log` dans `server/src` ; le serveur n'importe rien du front ni du gateway.
+- ✅ Images des pages (demandé par le front) : `fichier`, `photo`, `couverture`, `banniere`, `image` (et `logo` s'il finit par une extension d'image) donnent un chemin dans `assets/` ; `scenario-loader/medias.ts` vérifie le fichier (existe, est une image, ne sort pas du dossier) et le remplace par `/medias/<scénario>/<chemin>` ; `server/src/medias.ts` sert ce dossier, et lui seul (`server/test/medias.test.ts`).
 - Relire [architecture.md](./architecture.md) et ce plan pour qu'ils décrivent exactement le code : fait au fil des étapes 7 à 11, à refaire après l'étape 10.
 
 **Terminé quand** : le back fait tourner le vrai scénario Carbona Racing Team de bout en bout, avec les tablettes, le MJ et le matériel.

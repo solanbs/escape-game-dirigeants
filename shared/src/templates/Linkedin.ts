@@ -12,6 +12,7 @@ export type LinkedinData = {
 
   profil: Profil & {
     titre?: string
+    /** Image de fond de la carte de profil : chemin dans assets/. */
     banniere?: string
     localisation?: string
     relations?: string

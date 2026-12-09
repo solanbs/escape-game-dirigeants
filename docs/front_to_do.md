@@ -61,7 +61,8 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [x] Barre d'adresse → `ouvrirPage(url)` (`BarreNavigateur.vue`, commune à toutes les pages ; dans Google, une adresse ouvre la page, un autre texte lance une recherche)
 - [ ] Liens dans les pages → `ouvrirPage(url)` : le format des YAML n'a pas encore de lien (syntaxe à décider avec l'équipe scénario)
 - [x] Une page qui change en direct ne clignote pas : `:key` sur les parties (`id`) ; vérifié (élément conservé, position de lecture gardée)
-- [ ] Les images des pages (`photo`, `couverture`, `image`, chemins dans `scenarios/…/assets/`) : voir avec Lucas comment le serveur les sert
+- [x] Les images des pages : le serveur sert `scenarios/…/assets/` sous `/medias/…` et remplace chaque chemin (`fichier`, `photo`, `couverture`, `banniere`, `image`) par cette adresse, à mettre telle quelle dans `src` (déjà le cas dans les templates). Exemple : la photo de David dans la démo
+- [ ] `logo` : quand c'est une image, le serveur envoie une adresse `/medias/…` (sinon un emoji) → l'afficher en `<img>` dans ce cas (Article, Annonce, Forum, Site)
 - [x] **Supprimer `client/src/data/pages.ts`** (et `registry.ts`) : les pages viennent du serveur
 
 ## 4. Les actions du joueur

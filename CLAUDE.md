@@ -124,6 +124,7 @@ npm run check:docker        # images Docker + démarrage + vérifications (≈ 1
    - que le MJ ouvre et lance une partie depuis le back-office, et qu'avant, aucune tablette ne peut entrer ;
    - qu'une tablette se connecte avec le code de la partie et un mot de passe de rôle, et qu'un mauvais mot de passe est refusé ;
    - qu'une tablette reçoit les pages de son rôle, et pas celles d'un autre rôle ;
+   - que les images des pages sont servies depuis le dossier `assets/` du scénario, et que rien d'autre (les YAML) ne l'est ;
    - qu'une page change en direct : une action du master fait apparaître un post chez une ops ;
    - que les vues sont poussées : quand le MJ force une étape, la vue du master change sans action du joueur ;
    - que le journal marche : une ops retrouve l'annonce du scénario, reçoit en direct un indice du MJ, et ne voit jamais la mécanique du jeu ;

@@ -117,6 +117,20 @@ contains "$(tablet_page "$PASSWORD" "linkedin.com/in/david-ecnasiol")" "page re�
 contains "$(tablet_page "$PASSWORD" "intranet.carbona-racing.fr/notes/acces-bureaux")" "introuvable" || fail "une tablette ops reçoit une page réservée au master"
 ok "pages servies selon le rôle (page:watch)"
 
+# 9 bis. Les images des pages : la page donne l'adresse de la photo (assets/ du scénario),
+#        le serveur la sert ; un chemin qui sort de assets/ (vers les YAML) ne sert rien.
+photo=$(tablet_page "$PASSWORD" "linkedin.com/in/david-ecnasiol" | grep -o '/medias/demo/[^"]*' | head -1)
+[ -n "$photo" ] || fail "la page ne donne pas l'adresse de la photo (/medias/demo/…)"
+type=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' --max-time 5 "$URL$photo")
+[ "$type" = "200 image/png" ] || fail "l'image $photo n'est pas servie (réponse : $type)"
+for chemin in "..%2Fconfig.yaml" "%2E%2E/config.yaml" "../config.yaml" "../../demo/config.yaml"; do
+  # --path-as-is : curl envoie le chemin tel quel, sans résoudre « .. » lui-même.
+  reponse=$(curl -s --path-as-is --max-time 5 -w ' HTTP%{http_code}' "$URL/medias/demo/$chemin" || true)
+  contains "$reponse" "HTTP404" || fail "/medias/demo/$chemin ne répond pas 404 ($reponse)"
+  ! contains "$reponse" "mot_de_passe" || fail "/medias/demo/$chemin sert config.yaml"
+done
+ok "images des pages servies depuis assets/ (/medias), YAML inaccessibles"
+
 # 10. Une page change en direct : l'ops regarde le LinkedIn de David, le master
 #    envoie le mail, et l'ops reçoit page:update avec le nouveau post.
 ops_log=$(mktemp)

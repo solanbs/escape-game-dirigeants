@@ -101,7 +101,7 @@ describe('lancement', () => {
   it('un scénario devenu invalide depuis son chargement empêche le lancement', () => {
     const real = demoGames()
     let cassé = false
-    const games = { list: real.list, load: (id: string) => {
+    const games = { list: real.list, assetsDir: real.assetsDir, load: (id: string) => {
       if (cassé) throw new ScenarioError(`${id}/config.yaml`, ['YAML invalide'])
       return real.load(id)
     } }

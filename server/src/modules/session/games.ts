@@ -39,6 +39,11 @@ export type GameLoader = {
   list(): ScenarioSummary[]
   /** Charge un scénario ; lève une ScenarioError s'il est invalide ou inconnu. */
   load(scenarioId: string): LoadedGame
+  /**
+   * Le dossier des images d'un scénario (`assets/`), servi sous MEDIAS_URL ;
+   * null si le nom n'est pas un nom de scénario acceptable.
+   */
+  assetsDir(scenarioId: string): string | null
 }
 
 /** Un nom de dossier acceptable : pas de « .. », pas de « / ». */
@@ -75,6 +80,10 @@ export function createGameLoader(root: string): GameLoader {
 
   return {
     load,
+
+    assetsDir(scenarioId) {
+      return SCENARIO_ID.test(scenarioId) ? join(root, scenarioId, 'assets') : null
+    },
 
     list() {
       let ids: string[]

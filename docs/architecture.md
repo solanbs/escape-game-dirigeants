@@ -103,7 +103,7 @@ scenarios/<nom>/
   indices/*.yml             les indices préparés pour le MJ
   search.yaml               les recherches du faux Google
   config.yaml               rôles, mots de passe, nombre de joueurs
-  assets/                   images des pages
+  assets/                   images des pages, servies sous /medias/<nom>/… (format_pages.md, « Les images »)
 
 templates/pages/*.yml       gabarits vierges, un par template
 templates/scenario.yaml     gabarit commenté du déroulé (tous les types de nœuds)
@@ -777,7 +777,7 @@ Les appareils resteraient des capteurs et des actionneurs, sans logique de scén
 
 | Couche | Choix |
 |---|---|
-| Serveur | Node + TypeScript, Express (fichiers statiques), Socket.IO |
+| Serveur | Node + TypeScript, Express (front compilé, images des pages sous `/medias`), Socket.IO |
 | Front | Vue 3 + Vite, application monopage |
 | Contrats | `shared/` |
 | Format du scénario | YAML, lu **côté serveur uniquement** (`js-yaml`) |
