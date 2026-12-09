@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue'
-import BureauWindows from '@/components/BureauWindows.vue'
-import PasswordLock from '@/components/PasswordLock.vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
+import MailThread from '@/components/MailThread.vue'
+import Notifications from '@/components/Notifications.vue'
+import Timer from '@/components/Timer.vue'
 import FakeGoogle from '@/components/FakeGoogle.vue'
 import FakeMail from '@/components/FakeMail.vue'
 import PageAnnonce from '@/components/PageAnnonce.vue'
@@ -13,7 +14,7 @@ import PageIndexFile from '@/components/PageIndexFile.vue'
 import Page404 from '@/components/Page404.vue'
 import PageLinkedin from '@/components/PageLinkedin.vue'
 import PageSite from '@/components/PageSite.vue'
-import { applisDeLEcran, type Appli } from '@/ecrans'
+import { ecranDe, type Appli } from '@/ecrans'
 import { reprendreConnexion, seDeconnecter } from '@/network/connexion'
 import { fermerPage, ouvrirPage as demanderPage } from '@/network/pages'
 import { pageOuverte } from '@/state/pages'
@@ -29,10 +30,36 @@ const page = ref<'windows' | 'google' | 'mail' | 'site'>('windows')
  * Applications de cette tablette, d'après l'écran que config.yaml donne à son rôle
  * (`connexion.ecran`, voir ecrans.ts). Le front ne connaît aucun rôle.
  */
-const applis = computed(() => applisDeLEcran(connexion.ecran))
+/** L'écran indiqué par config.yaml pour ce rôle (ecrans.ts) : son composant et ses applications. */
+const ecran = computed(() => ecranDe(connexion.ecran))
+const applis = computed(() => ecran.value.applis)
 
-/** Champs de saisie (nœuds PasswordLock) que la vue du serveur donne à cette tablette. */
+/**
+ * Les nœuds de la vue (connexion.vue.nodes) : un composant par `type`, comme
+ * ENVELOPPES pour les templates de page. Les nœuds App n'y sont pas : ce seront
+ * les icônes du bureau (Application.vue), quand le bureau sera construit depuis la vue.
+ */
+const NOEUDS: Record<string, Component> = { MailThread, Timer }
+/** Types affichés ailleurs : PasswordLock → une icône et une fenêtre sur le bureau ; App → plus tard. */
+const TYPES_AILLEURS = ['PasswordLock', 'App']
+
+const noeuds = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type in NOEUDS))
+/** Les champs de saisie : donnés au bureau, qui les ouvre dans des fenêtres. */
 const verrous = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type === 'PasswordLock'))
+
+// Un type que le front ne connaît pas (nouveau nœud côté serveur) : ignoré, signalé une fois.
+const typesSignales = new Set<string>()
+watch(
+  () => connexion.vue?.nodes,
+  (nodes) => {
+    for (const { type } of nodes ?? []) {
+      if (type in NOEUDS || TYPES_AILLEURS.includes(type) || typesSignales.has(type)) continue
+      typesSignales.add(type)
+      console.warn(`Nœud de type « ${type} » inconnu du front : ajouter son composant dans la table NOEUDS de client/src/App.vue`)
+    }
+  },
+  { immediate: true },
+)
 const peut = (appli: Appli) => applis.value.includes(appli)
 
 /**
@@ -113,16 +140,22 @@ onMounted(() => {
       <span aria-hidden="true">⏻</span> Quitter
     </button>
 
-    <!-- Provisoire : les champs de saisie de la vue, par-dessus le bureau.
-         Plus tard, chacun ira à sa place (boîtier d'alarme, session Windows…). -->
-    <aside v-if="page === 'windows' && verrous.length" class="verrous">
-      <PasswordLock v-for="node in verrous" :key="node.id" :node="node" />
+    <!-- Notifications du journal : par-dessus tout (bureau, Google, pages, courrier) -->
+    <Notifications />
+
+    <!-- Provisoire : les nœuds de la vue (mails, comptes à rebours), par-dessus le
+         bureau. Plus tard, chacun ira à sa place (courrier…). Les champs de saisie,
+         eux, sont des fenêtres du bureau (verrous). -->
+    <aside v-if="page === 'windows' && noeuds.length" class="noeuds">
+      <component :is="NOEUDS[node.type]" v-for="node in noeuds" :key="node.id" :node="node" />
     </aside>
 
-    <!-- Écran d'arrivée : le bureau -->
-    <BureauWindows
+    <!-- Écran d'arrivée : celui que config.yaml donne à ce rôle (ecrans.ts) -->
+    <component
+      :is="ecran.affichage"
       v-if="page === 'windows'"
       :applis="applis"
+      :verrous="verrous"
       @google="page = 'google'"
       @mail="page = 'mail'"
     />
@@ -160,8 +193,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* Provisoire : la liste des champs de saisie, à droite sous « Quitter ». */
-.verrous {
+/* Provisoire : la liste des nœuds de la vue, à droite sous « Quitter ». */
+.noeuds {
   position: fixed;
   z-index: 20;
   top: 4.5rem;
@@ -170,6 +203,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 0.6rem;
   width: min(22rem, calc(100% - 2rem));
+  max-height: calc(100% - 9rem);
+  overflow-y: auto;
 }
 
 /* Bouton « Quitter » : en haut à droite, au-dessus du bureau (z-index du bureau : 1 à 10). */

@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import type { NodeView } from '@escape/shared'
 import '@/styles/style_windows.css'
+import FenetreJournal from '@/components/FenetreJournal.vue'
+import PasswordLock from '@/components/PasswordLock.vue'
+import { journal } from '@/state/journal'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
 import type { Appli } from '@/ecrans'
 
-/** Applications de cette tablette (d'après son écran, voir ecrans.ts) : le reste est masqué. */
-const props = defineProps<{ applis: readonly Appli[] }>()
+const props = defineProps<{
+  /** Applications de cette tablette (d'après son écran, voir ecrans.ts) : le reste est masqué. */
+  applis: readonly Appli[]
+  /** Champs de saisie (nœuds PasswordLock de la vue) : une icône et une fenêtre chacun. */
+  verrous: NodeView[]
+}>()
 const peut = (appli: Appli) => props.applis.includes(appli)
 
 const emit = defineEmits<{
@@ -14,6 +22,36 @@ const emit = defineEmits<{
 }>()
 
 const menuOuvert = ref(false)
+
+// Fenêtre de déverrouillage (un PasswordLock). On garde l'id, pas le nœud : la vue
+// change à chaque envoi du serveur, et un nœud qui disparaît ferme sa fenêtre.
+const verrouOuvertId = ref<string | null>(null)
+const verrouOuvert = computed(() => props.verrous.find((n) => n.id === verrouOuvertId.value) ?? null)
+const labelDe = (node: NodeView) => (node.data as { label: string }).label
+const estResolu = (node: NodeView) => (node.data as { solved: boolean }).solved
+
+// Application « Journal » : toujours là, quel que soit l'écran (chaque tablette a son journal).
+const journalOuvert = ref(false)
+/** Nombre d'entrées déjà vues (fenêtre ouverte) : le reste fait le badge « non lus ». */
+const vus = ref(0)
+const nonLus = computed(() => (journalOuvert.value ? 0 : Math.max(0, journal.entrees.length - vus.value)))
+// Fenêtre ouverte : tout ce qui arrive est vu tout de suite.
+watch(
+  () => [journalOuvert.value, journal.entrees.length] as const,
+  ([ouvert, n]) => {
+    if (ouvert) vus.value = n
+  },
+)
+
+function ouvrirJournal() {
+  journalOuvert.value = true
+  menuOuvert.value = false
+}
+
+function ouvrirVerrou(id: string) {
+  verrouOuvertId.value = id
+  menuOuvert.value = false
+}
 const maintenant = ref(new Date())
 let horloge: number
 
@@ -164,6 +202,39 @@ function lancerApp(appli: Appli) {
         <span class="desktop-icon__text">Pense-bête</span>
       </button>
 
+      <!-- Journal : toujours présent (indices, messages, annonces du scénario) -->
+      <button class="desktop-icon" type="button" @click="ouvrirJournal">
+        <span class="desktop-icon__picture badge-hote">
+          📓<span v-if="nonLus" class="badge" :aria-label="`${nonLus} non lu(s)`">{{ nonLus }}</span>
+        </span>
+        <span class="desktop-icon__text">Journal</span>
+      </button>
+
+      <FenetreJournal v-if="journalOuvert" @fermer="journalOuvert = false" />
+
+      <!-- Champs de saisie du scénario (PasswordLock) : une icône chacun ; 🔓 une fois résolu -->
+      <button
+        v-for="node in verrous"
+        :key="node.id"
+        class="desktop-icon"
+        type="button"
+        @click="ouvrirVerrou(node.id)"
+      >
+        <span class="desktop-icon__picture">{{ estResolu(node) ? '🔓' : '🔒' }}</span>
+        <span class="desktop-icon__text">{{ labelDe(node) }}</span>
+      </button>
+
+      <!-- Fenêtre de déverrouillage -->
+      <section v-if="verrouOuvert" class="fenetre-verrou" :aria-label="labelDe(verrouOuvert)">
+        <header class="fenetre-verrou__titre">
+          <span>{{ estResolu(verrouOuvert) ? '🔓' : '🔒' }} {{ labelDe(verrouOuvert) }}</span>
+          <button type="button" aria-label="Fermer" @click="verrouOuvertId = null">×</button>
+        </header>
+        <div class="fenetre-verrou__corps">
+          <PasswordLock :key="verrouOuvert.id" :node="verrouOuvert" />
+        </div>
+      </section>
+
       <!-- Explorateur de fichiers -->
       <section v-if="explorateurOuvert && peut('fichiers')" class="explorer" aria-label="Explorateur de fichiers">
         <header class="explorer__title">
@@ -221,6 +292,24 @@ function lancerApp(appli: Appli) {
         <button v-if="peut('fichiers')" class="taskbar__btn" type="button" aria-label="Explorateur de fichiers" @click="ouvrirDossier('documents')">📁</button>
         <button v-if="peut('navigateur')" class="taskbar__btn" type="button" aria-label="Navigateur" @click="$emit('google')">🌐</button>
         <button v-if="peut('courrier')" class="taskbar__btn" type="button" aria-label="Courrier" @click="$emit('mail')">✉️</button>
+        <button
+          class="taskbar__btn badge-hote"
+          :class="{ 'taskbar__btn--active': journalOuvert }"
+          type="button"
+          aria-label="Journal"
+          @click="journalOuvert ? (journalOuvert = false) : ouvrirJournal()"
+        >
+          📓<span v-if="nonLus" class="badge">{{ nonLus }}</span>
+        </button>
+        <button
+          v-if="verrouOuvert"
+          class="taskbar__btn taskbar__btn--active"
+          type="button"
+          :aria-label="labelDe(verrouOuvert)"
+          :title="labelDe(verrouOuvert)"
+        >
+          {{ estResolu(verrouOuvert) ? '🔓' : '🔒' }}
+        </button>
       </div>
       <time class="taskbar__clock">
         {{ formatHeure() }}<br />
@@ -258,4 +347,30 @@ function lancerApp(appli: Appli) {
 .explorer__file:hover { background: #f1f3f4; }
 .explorer__viewer { padding: 12px 16px; overflow: auto; }
 .explorer__viewer pre { white-space: pre-wrap; font-family: Consolas, monospace; font-size: 13px; line-height: 1.5; }
+.fenetre-verrou {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, 90vw);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: #202124;
+  border: 1px solid #9aa0a6;
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  z-index: 6;
+  overflow: hidden;
+}
+.fenetre-verrou__titre { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; background: #e8eaed; font-size: 14px; }
+.fenetre-verrou__titre button { border: 0; background: transparent; font-size: 18px; cursor: pointer; }
+.fenetre-verrou__corps { padding: 16px; }
+/* Le PasswordLock est déjà dans une fenêtre : pas de carte dans la carte. */
+.fenetre-verrou__corps :deep(.verrou) { padding: 0; box-shadow: none; background: transparent; }
+/* Le libellé est déjà dans le titre de la fenêtre : masqué à l'œil, gardé pour les lecteurs d'écran. */
+.fenetre-verrou__corps :deep(.verrou__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Pastille « non lus » du Journal (icône du bureau et barre des tâches). */
+.badge-hote { position: relative; }
+.badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; }
 </style>

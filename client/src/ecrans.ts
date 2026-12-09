@@ -9,13 +9,15 @@
  *   ops:    { …, ecran: bureau-lecture }   → lecture : navigateur et fichiers
  *
  * Ajouter un rôle = lui choisir un écran dans config.yaml, aucun code à modifier.
- * Ajouter un écran = l'ajouter ici (et le documenter dans architecture.md §5.5).
+ * Ajouter un écran = l'ajouter ici : le composant qui l'affiche et ses applications
+ * (et le documenter dans architecture.md §5.5).
  *
- * PROVISOIRE jusqu'à l'étape 6 du back : le bureau sera alors construit à partir
- * de la vue envoyée par le serveur (ce que chaque tablette a le droit de voir).
- * Rappel : masquer une application ne protège rien, c'est le serveur qui vérifie
- * chaque action (`allow`).
+ * Les applications sont PROVISOIRES : à terme, elles viendront des nœuds App de la
+ * vue envoyée par le serveur (Application.vue). Rappel : masquer une application ne
+ * protège rien, c'est le serveur qui vérifie chaque action (`allow`).
  */
+import type { Component } from 'vue'
+import BureauWindows from '@/components/BureauWindows.vue'
 
 /** Une application du bureau. */
 export type Appli =
@@ -26,20 +28,27 @@ export type Appli =
   /** L'explorateur de fichiers de la session de Maël : indices de l'intrusion. */
   | 'fichiers'
 
-export const ECRANS: Record<string, readonly Appli[]> = {
+/** Un écran : le composant qui l'affiche, et ses applications. */
+export type Ecran = {
+  /** Reçoit `applis` et `verrous`, émet `google` et `mail` (voir BureauWindows.vue). */
+  affichage: Component
+  applis: readonly Appli[]
+}
+
+export const ECRANS: Record<string, Ecran> = {
   /** Tout ce qui est actif et passif (rôle qui agit). */
-  bureau: ['navigateur', 'courrier', 'fichiers'],
+  bureau: { affichage: BureauWindows, applis: ['navigateur', 'courrier', 'fichiers'] },
   /** Seulement ce qui se lit (rôles qui cherchent et lisent) : pages et fichiers, pas le courrier. */
-  'bureau-lecture': ['navigateur', 'fichiers'],
+  'bureau-lecture': { affichage: BureauWindows, applis: ['navigateur', 'fichiers'] },
 }
 
 /**
- * Applications d'un écran. Un écran inconnu (faute de frappe dans config.yaml)
- * donne l'écran le plus restreint, avec un avertissement dans la console.
+ * L'écran indiqué par config.yaml (`connexion.ecran`). Un écran inconnu (faute de
+ * frappe) donne l'écran le plus restreint, avec un avertissement dans la console.
  */
-export function applisDeLEcran(ecran: string): readonly Appli[] {
-  const applis = ECRANS[ecran]
-  if (applis) return applis
-  console.warn(`[ecrans] écran inconnu « ${ecran} » (config.yaml) : écran « bureau-lecture » utilisé`)
+export function ecranDe(nom: string): Ecran {
+  const ecran = ECRANS[nom]
+  if (ecran) return ecran
+  console.warn(`[ecrans] écran inconnu « ${nom} » (config.yaml) : écran « bureau-lecture » utilisé`)
   return ECRANS['bureau-lecture']!
 }
