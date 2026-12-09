@@ -159,8 +159,8 @@ describe('scénario de démo, de bout en bout', () => {
     game.create('Les Requins', 'demo')
     game.start()
 
-    assert.deepEqual(visible('master'), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
-    assert.deepEqual(visible('ops'), ['browser', 'cracker'])
+    assert.deepEqual(visible('master'), ['browser', 'courrier', 'explorateur', 'cracker', 'mailDavid', 'alarmPanel'])
+    assert.deepEqual(visible('ops'), ['browser', 'explorateur', 'cracker'])
 
     // L'opé n'a pas le champ à l'écran ; une commande forgée est quand même refusée.
     assert.equal(play(ops, 'alarmPanel', 'submit', 'SuperSecure1234').ok, false)
@@ -186,7 +186,7 @@ describe('scénario de démo, de bout en bout', () => {
     assert.ok(visible('master').includes('exfil'))
 
     // Les opé n'ont jamais vu les outils offensifs (seulement le compte à rebours de la ronde).
-    assert.deepEqual(visible('ops'), ['browser', 'cracker', 'rondeAgent'])
+    assert.deepEqual(visible('ops'), ['browser', 'explorateur', 'cracker', 'rondeAgent'])
 
     // Le MJ voit tout, y compris les nœuds sans vue joueur (cue IoT, AllOf…).
     assert.ok(game.gmView().some((n) => n.id === 'alarmOffCue'))

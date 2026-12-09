@@ -146,7 +146,7 @@ for _ in $(seq 1 10); do grep -q "maelSession" "$master_log" && break; sleep 1; 
 kill "$master_pid" 2>/dev/null || true
 grep -q "maelSession" "$master_log" || fail "la vue du master n'a pas été mise à jour après bo:force"
 rm -f "$master_log"
-contains "$(mj voir ops)" "voit : browser, cracker" || fail "bo:seeAs ne renvoie pas la vue des ops"
+contains "$(mj voir ops)" "voit : browser, explorateur, cracker" || fail "bo:seeAs ne renvoie pas la vue des ops"
 ok "vues poussées (bo:force du MJ → view chez le master) et « voir comme » (bo:seeAs)"
 
 # 12. Le journal : l'ops qui se connecte retrouve l'annonce « Alarme désactivée » (écrite

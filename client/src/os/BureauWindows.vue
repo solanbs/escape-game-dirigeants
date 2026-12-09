@@ -4,18 +4,30 @@ import type { NodeView } from '@escape/shared'
 import '@/styles/style_windows.css'
 import FenetreJournal from '@/apps/journal/FenetreJournal.vue'
 import PasswordLock from '@/apps/verrou/PasswordLock.vue'
+import Application from '@/os/Application.vue'
+import { appsA, donneesApp, estOuvrable, ICONES } from '@/os/applications'
 import { connexion } from '@/state/connexion'
 import { journal } from '@/state/journal'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
-import type { Appli } from '@/ecrans'
 
 const props = defineProps<{
-  /** Applications de cette tablette (d'après son écran, voir ecrans.ts) : le reste est masqué. */
-  applis: readonly Appli[]
+  /**
+   * Applications de cette tablette (nœuds App de la vue) : TOUTES les icônes
+   * d'application viennent d'elles, rangées d'après leur champ `emplacements`
+   * (bureau, barre des tâches, menu Démarrer). CLAUDE.md §3.11.
+   */
+  applications: NodeView[]
   /** Champs de saisie (nœuds PasswordLock de la vue) : une icône et une fenêtre chacun. */
   verrous: NodeView[]
 }>()
-const peut = (appli: Appli) => props.applis.includes(appli)
+
+const surBureau = computed(() => appsA(props.applications, 'bureau'))
+const dansBarre = computed(() => appsA(props.applications, 'barre'))
+const dansMenu = computed(() => appsA(props.applications, 'menu'))
+/** L'explorateur n'existe que si le scénario donne un nœud App `Files` à cette tablette. */
+const aFichiers = computed(() => props.applications.some((n) => donneesApp(n).app === 'Files'))
+const iconeDe = (node: NodeView) => ICONES[donneesApp(node).app] ?? '❔'
+const ouvrable = (node: NodeView) => estOuvrable(donneesApp(node).app)
 
 const emit = defineEmits<{
   google: []
@@ -72,15 +84,6 @@ const ouvrirDossier = (id: string) => {
   menuOuvert.value = false
 }
 
-/**
- * Raccourci du bureau vers un fichier : ouvre son dossier ET affiche son contenu,
- * comme un double-clic sur un fichier dans Windows. Fichier introuvable → le dossier seul.
- */
-const ouvrirFichier = (dossierId: string, nom: string) => {
-  ouvrirDossier(dossierId)
-  fichierOuvert.value = dossiersMael.find((d) => d.id === dossierId)?.fichiers.find((f) => f.nom === nom) ?? null
-}
-
 const basculerMenu = () => {
   menuOuvert.value = !menuOuvert.value
 }
@@ -113,22 +116,15 @@ onUnmounted(() => {
 })
 
 /**
- * Applications du menu Démarrer : seulement celles qui servent au scénario Carbona
- * (navigateur pour l'OSINT, courrier pour David, fichiers de la session de Maël).
+ * Ouvre l'application `app` d'un nœud App (bureau, barre des tâches ou menu).
+ * Le navigateur et le courrier couvrent l'écran (Bureau.vue) ; l'explorateur est
+ * une fenêtre du bureau. Une `app` que le front ne sait pas ouvrir : rien.
  */
-const tousLesApps: { icone: string; nom: string; appli: Appli }[] = [
-  { icone: '🌐', nom: 'Navigateur', appli: 'navigateur' },
-  { icone: '✉️', nom: 'Courrier', appli: 'courrier' },
-  { icone: '📁', nom: 'Explorateur', appli: 'fichiers' },
-]
-/** Le menu Démarrer ne montre que les applications de cette tablette. */
-const appsMenu = computed(() => tousLesApps.filter((app) => peut(app.appli)))
-
-function lancerApp(appli: Appli) {
+function ouvrirApp(app: string) {
   menuOuvert.value = false
-  if (appli === 'navigateur') emit('google')
-  else if (appli === 'courrier') emit('mail')
-  else ouvrirDossier('documents')
+  if (app === 'Browser') emit('google')
+  else if (app === 'Mail') emit('mail')
+  else if (app === 'Files') ouvrirDossier('documents')
 }
 </script>
 
@@ -147,14 +143,15 @@ function lancerApp(appli: Appli) {
 
       <div class="start-menu__grid">
         <button
-          v-for="app in appsMenu"
-          :key="app.nom"
+          v-for="node in dansMenu"
+          :key="node.id"
           class="start-menu__app"
           type="button"
-          @click="lancerApp(app.appli)"
+          :disabled="!ouvrable(node)"
+          @click="ouvrirApp(donneesApp(node).app)"
         >
-          <span class="app-icon">{{ app.icone }}</span>
-          <span>{{ app.nom }}</span>
+          <span class="app-icon">{{ iconeDe(node) }}</span>
+          <span>{{ donneesApp(node).title }}</span>
         </button>
       </div>
 
@@ -170,38 +167,8 @@ function lancerApp(appli: Appli) {
     </div>
 
     <div class="windows-page__desktop">
-      <!-- Icônes du bureau : seulement celles des applications de cette tablette -->
-      <template v-if="peut('fichiers')">
-        <button class="desktop-icon" type="button" @click="ouvrirDossier('telechargements')">
-          <span class="desktop-icon__picture">💻</span>
-          <span class="desktop-icon__text">Ce PC</span>
-        </button>
-
-        <button class="desktop-icon" type="button" @click="ouvrirDossier('documents')">
-          <span class="desktop-icon__picture">📁</span>
-          <span class="desktop-icon__text">Documents</span>
-        </button>
-
-        <button class="desktop-icon" type="button" @click="ouvrirDossier('corbeille')">
-          <span class="desktop-icon__picture">🗑️</span>
-          <span class="desktop-icon__text">Corbeille</span>
-        </button>
-      </template>
-
-      <button v-if="peut('navigateur')" class="desktop-icon" type="button" @click="$emit('google')">
-        <span class="desktop-icon__picture">🌐</span>
-        <span class="desktop-icon__text">Google</span>
-      </button>
-
-      <button v-if="peut('courrier')" class="desktop-icon" type="button" @click="$emit('mail')">
-        <span class="desktop-icon__picture">✉️</span>
-        <span class="desktop-icon__text">Courrier</span>
-      </button>
-
-      <button v-if="peut('fichiers')" class="desktop-icon" type="button" @click="ouvrirFichier('bureau', 'Pense-bête.txt')">
-        <span class="desktop-icon__picture">📝</span>
-        <span class="desktop-icon__text">Pense-bête</span>
-      </button>
+      <!-- Icônes des applications : une par nœud App de la vue placé sur le bureau -->
+      <Application v-for="node in surBureau" :key="node.id" :node="node" @ouvrir="ouvrirApp" />
 
       <!-- Journal : toujours présent (indices, messages, annonces du scénario) -->
       <button class="desktop-icon" type="button" @click="ouvrirJournal">
@@ -237,7 +204,7 @@ function lancerApp(appli: Appli) {
       </section>
 
       <!-- Explorateur de fichiers -->
-      <section v-if="explorateurOuvert && peut('fichiers')" class="explorer" aria-label="Explorateur de fichiers">
+      <section v-if="explorateurOuvert && aFichiers" class="explorer" aria-label="Explorateur de fichiers">
         <header class="explorer__title">
           <span>📁 {{ dossierActif.nom }} — Maël Morin</span>
           <button type="button" aria-label="Fermer" @click="explorateurOuvert = false">×</button>
@@ -301,9 +268,20 @@ function lancerApp(appli: Appli) {
           </span>
         </button>
         <button class="taskbar__btn" type="button" aria-label="Recherche">🔍</button>
-        <button v-if="peut('fichiers')" class="taskbar__btn" type="button" aria-label="Explorateur de fichiers" @click="ouvrirDossier('documents')">📁</button>
-        <button v-if="peut('navigateur')" class="taskbar__btn" type="button" aria-label="Navigateur" @click="$emit('google')">🌐</button>
-        <button v-if="peut('courrier')" class="taskbar__btn" type="button" aria-label="Courrier" @click="$emit('mail')">✉️</button>
+        <!-- Applications épinglées : les nœuds App placés dans la barre -->
+        <button
+          v-for="node in dansBarre"
+          :key="node.id"
+          class="taskbar__btn"
+          :class="{ 'taskbar__btn--active': donneesApp(node).app === 'Files' && explorateurOuvert }"
+          type="button"
+          :disabled="!ouvrable(node)"
+          :aria-label="donneesApp(node).title"
+          :title="donneesApp(node).title"
+          @click="ouvrirApp(donneesApp(node).app)"
+        >
+          {{ iconeDe(node) }}
+        </button>
         <button
           class="taskbar__btn badge-hote"
           :class="{ 'taskbar__btn--active': journalOuvert }"
@@ -382,6 +360,8 @@ function lancerApp(appli: Appli) {
 .fenetre-verrou__corps :deep(.verrou) { padding: 0; box-shadow: none; background: transparent; }
 /* Le libellé est déjà dans le titre de la fenêtre : masqué à l'œil, gardé pour les lecteurs d'écran. */
 .fenetre-verrou__corps :deep(.verrou__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Application que le front ne sait pas encore ouvrir (barre, menu) : grisée. */
+.taskbar__btn:disabled, .start-menu__app:disabled { opacity: 0.5; cursor: default; }
 /* Pastille « non lus » du Journal (icône du bureau et barre des tâches). */
 .badge-hote { position: relative; }
 .badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; }

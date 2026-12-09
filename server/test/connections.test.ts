@@ -314,8 +314,8 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     const [vueMaster] = await views(master, 1)
     const [vueOps] = await views(ops, 1)
     assert.equal(vueMaster?.ecran, 'bureau')
-    assert.deepEqual(nodeIds(vueMaster), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
-    assert.deepEqual(nodeIds(vueOps), ['browser', 'cracker'])
+    assert.deepEqual(nodeIds(vueMaster), ['browser', 'courrier', 'explorateur', 'cracker', 'mailDavid', 'alarmPanel'])
+    assert.deepEqual(nodeIds(vueOps), ['browser', 'explorateur', 'cracker'])
     assert.ok(!JSON.stringify(vueMaster).includes('SuperSecure1234'), 'jamais de solution dans une vue')
   })
 
@@ -324,7 +324,7 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     const ops = await tablet({ code: 'ABCD', password: OPS })
     assert.deepEqual(nodeIds((await views(ops, 1))[0]), [])
     session.start()
-    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker'])
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'explorateur', 'cracker'])
   })
 
   it('l’action d’un AUTRE joueur met à jour la vue, seulement chez ceux pour qui elle change', async () => {
@@ -338,7 +338,7 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     // la session de Maël ne change que celle du master.
     await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' })
     assert.ok(nodeIds((await views(master, 2))[1]).includes('maelSession'))
-    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker', 'rondeAgent'])
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'explorateur', 'cracker', 'rondeAgent'])
     await command(master.socket, { node: 'maelSession', input: 'submit', payload: 'morinm:Carbona2024' })
     assert.ok(nodeIds((await views(master, 3))[2]).includes('shell'))
     await wait(100)

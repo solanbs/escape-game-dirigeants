@@ -12,11 +12,9 @@ Côté front, sont branchés : pages, commandes, vue (champs de saisie, mail,
 compte à rebours), journal et notifications, faux Google.
 
 **Ordre conseillé pour la suite** :
-1. Le bureau construit à partir de la vue (section 5) : attend la réponse de Lucas
-   sur les nœuds `App` (Courrier, Explorateur).
-2. Le courrier et les fichiers de Maël (section 8) : décidés, attendent Lucas pour le moyen.
-3. Les applications du scénario (shell, exfiltration, ransomware, fin) (section 8).
-4. Le style (sections 10 et 11).
+1. Le courrier et les fichiers de Maël (section 8) : décidés, attendent Lucas pour le moyen.
+2. Les applications du scénario (shell, exfiltration, ransomware, fin) (section 8).
+3. Le style (sections 10 et 11).
 
 **Le modèle à suivre** pour tout ce qui parle au serveur (CLAUDE.md, front) :
 `network/` (seul à toucher le socket) → `state/` (état réactif, lu par les
@@ -51,7 +49,7 @@ Le front ne connaît aucun rôle (CLAUDE.md §3.4) : il connaît des **écrans**
 `config.yaml` donne un écran à chaque rôle (`ecran`, reçu dans `welcome`,
 `connexion.ecran`) ; `client/src/ecrans.ts` dit quelles applications a chaque écran.
 
-- [x] `client/src/ecrans.ts` : écran `bureau` (navigateur, courrier, fichiers) et `bureau-lecture` (navigateur, fichiers)
+- [x] `client/src/ecrans.ts` : écrans `bureau` et `bureau-lecture` (le composant seulement ; les applications viennent des nœuds `App`)
 - [x] Le bureau (icônes, barre des tâches, menu Démarrer) et le faux Google (lien Gmail) n'affichent que les applications de l'écran
 - [x] Carbona : master → `bureau` (actif), ops → `bureau-lecture` (lecture) ; documenté dans architecture.md §5.5
 - [ ] Scénario `demo` : ops est encore en `bureau` (un test du serveur attend cette valeur, à voir avec Lucas)
@@ -84,13 +82,14 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [x] Afficher le résultat d'une commande (« Accès accepté », « Accès refusé ») : `apps/verrou/PasswordLock.vue`, affiche le `message` du serveur
 - [x] Tester avec la démo : le master envoie `mailDavid.send` → un post apparaît chez les ops (vérifié dans le navigateur)
 - [x] Les actions possibles arrivent avec la vue (`connexion.vue.nodes`) : table `NOEUDS` (type → composant) dans `shells/Bureau.vue` : `PasswordLock.vue`, `MailThread.vue`, `Timer.vue`, provisoirement en liste à droite du bureau ; type inconnu → ignoré + avertissement
-- [ ] `Application.vue` (nœud `App`) fait mais pas branché : attend le bureau construit depuis la vue (section 5)
+- [x] `Application.vue` (nœud `App`) : l'icône d'une application sur le bureau (section 5)
 
 ## 5. La vue par rôle *(back prêt : étape 6)*
 
 - [x] *(Lucas)* écouter `view` : déjà fait dans `network/connexion.ts`, rangée dans `connexion.vue` (`state/connexion.ts`) ; pas besoin de `state/vue.ts`
 - [x] Un nœud inactif n'est **pas** envoyé (il apparaît dans `nodes` quand il s'active) : vérifié avec la session de Maël
-- [ ] Le bureau construit à partir de `nodes` : une icône ou une application par nœud visible (`NodeView` : `id`, `type`, `enabled`, `data`)
+- [x] Le bureau construit à partir de `nodes` : **chaque icône vient d'un nœud** (CLAUDE.md §3.11, décidé avec Lucas). Nœuds `App` → icônes du bureau, de la barre des tâches et du menu Démarrer selon leur champ `emplacements` (`os/applications.ts`, `os/Application.vue`, `BureauWindows.vue`, prop `applications`) ; `Browser`, `Mail`, `Files` s'ouvrent, les autres (`Shell`, `Cracker`, `Exfil`) sont grisées. Nœuds `App` `Mail` (Courrier) et `Files` (Explorateur) ajoutés aux scénarios demo et Carbona ; `ecrans.ts` ne donne plus d'applications
+- [ ] Les raccourcis « Ce PC », « Documents », « Corbeille », « Pense-bête » ont disparu du bureau (pas de nœud) : les remettre, si besoin, avec des nœuds (à voir avec le scénario)
 - [x] Les champs de saisie (`PasswordLock`) : une icône 🔒 par nœud sur le bureau (🔓 une fois résolu), qui ouvre une fenêtre avec `PasswordLock.vue` (`BureauWindows.vue`, prop `verrous`) ; un nœud qui apparaît (session de Maël) ajoute son icône
 - [ ] Si un champ doit avoir un écran à lui (boîtier d'alarme, écran de connexion Windows…) : il faudra un indice d'emplacement dans la vue (question posée à Lucas)
 - [x] Afficher l'écran indiqué par `ecran` (`config.yaml`) : `ecrans.ts` donne pour chaque écran son composant (`affichage`) et ses applications ; `shells/Bureau.vue` affiche `ecranDe(connexion.ecran).affichage`

@@ -41,12 +41,17 @@ nodes:
     journal:
       solved: { texte: "Code accepté à {heure}.", pour: { roles: [master, ops] }, notifier: true }
 
-  # --- App : une application sur le bureau des tablettes
+  # --- App : une application des tablettes. CHAQUE icône vient d'un nœud App :
+  #     le front n'en ajoute aucune (sans nœud Mail, pas de Courrier).
+  #     app : Browser (navigateur), Mail (courrier), Files (explorateur),
+  #           Shell, Cracker, Exfil (pas encore faites côté front : icône grisée)
+  #     emplacements (facultatif) : bureau, barre (barre des tâches), menu (menu
+  #           Démarrer), un ou plusieurs ; absent = bureau seulement
   #     aucune entrée propre : elle apparaît avec enable
   exempleApp:
     type: App
     enabled: false                    # apparaît quand un lien l'active
-    config: { title: Nom sous l'icône, app: Shell }
+    config: { title: Nom sous l'icône, app: Shell, emplacements: [bureau, barre] }
     visible: { roles: [master] }
 
   # --- MailThread : un fil de mails avec un contact

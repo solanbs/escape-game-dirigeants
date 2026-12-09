@@ -223,7 +223,7 @@ title: Intrusion chez Carbona Racing Team
 nodes:
   browser:
     type: App
-    config: { title: Navigateur, app: Browser }
+    config: { title: Navigateur, app: Browser, emplacements: [bureau, barre] }
     visible: { roles: [master, ops] }
 
   alarmPanel:
@@ -249,6 +249,7 @@ links:                              # [nœud.sortie, nœud.entrée]
 ```
 
 - Un nœud : `type`, `config` (vérifiée selon le type), `enabled`, `allow`, `visible`, `journal`. Toute autre clé est refusée.
+- **Chaque icône d'une tablette vient d'un nœud** (CLAUDE.md §3.11) : une application = un nœud `App`, un champ de saisie = un nœud `PasswordLock`. Le front n'ajoute aucune application (seule exception : le Journal). `App` : `config: { title, app, emplacements? }` ; `app` : `Browser`, `Mail`, `Files` (ouverts par le front), `Shell`, `Cracker`, `Exfil` (icône grisée pour l'instant) ; `emplacements` : un ou plusieurs parmi `bureau`, `barre` (barre des tâches), `menu` (menu Démarrer), `bureau` si absent. Ce champ n'existe que pour `App`.
 - `journal:` : pour chaque sortie, l'entrée écrite dans le journal (type `scenario`) quand elle est déclenchée, par un joueur comme par le MJ :
   `journal: { solved: { texte: "Alarme désactivée à {heure}.", pour: { roles: [master, ops] }, notifier: true } }`.
   `texte` est obligatoire ; `pour` vaut `{ tous: true }` ou `{ roles: [...] }`, absent = MJ seul ; `notifier` vaut `false` par défaut. Chaque clé doit être une sortie du nœud.
@@ -316,7 +317,7 @@ roles:
     joueurs: { min: 1, max: 6 }
 ```
 
-- `ecran` : l'écran que le front affiche pour ce rôle.
+- `ecran` : l'écran que le front affiche pour ce rôle (`bureau`, `bureau-lecture` : `client/src/ecrans.ts`). L'écran ne dit que la façon d'afficher ; les applications d'un rôle sont les nœuds `App` qu'il voit (`visible`).
 - `joueurs.max` : au-delà, une nouvelle tablette de ce rôle est refusée.
 - Ajouter un rôle = l'ajouter ici, puis l'utiliser dans `visible`, `allow`, `pour`. Aucun code à modifier.
 - Le MJ n'est pas ici : son mot de passe est dans `.env`.
