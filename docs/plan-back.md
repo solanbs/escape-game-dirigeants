@@ -23,7 +23,7 @@
 | Vues poussées aux tablettes, tableau de bord du MJ, forcer une étape, voir comme un rôle (étape 6) | ✅ testé, essayé sur un vrai serveur ; bureau des tablettes à construire depuis la vue (front) |
 | Journal unique, `journal:` sur les nœuds, indices préparés (`indices/`) et envoyés par le MJ, identifiant stable des tablettes (étape 7) | ✅ testé, essayé sur un vrai serveur ; fenêtre Journal et notifications à construire (front) |
 | Le temps : heure de jeu (pauses exclues), `Timer` et `Delay`, réveils sauvegardés et réarmés (étape 8) | ✅ testé (horloge simulée), essayé dans Docker ; affichage du compte à rebours à construire (front) |
-| Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front lit encore `search.yaml` (à brancher sur `network/recherche.ts`) |
+| Le faux Google côté serveur : `search.yaml` vérifié, saisie libre, résultats filtrés par rôle et par avancement (étape 9) | ✅ testé, essayé dans Docker ; le faux Google du front est branché (`network/recherche.ts`) |
 | Raccordement IoT | ❌ étape 10 (responsable IoT) |
 | Sauvegarde SQLite : un redémarrage en pleine partie reprend tout, jetons des tablettes compris (étape 11) | ✅ testé, essayé dans Docker (`docker compose restart game`) |
 
@@ -364,7 +364,7 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 | front | `network/recherche.ts` → `state/recherche.ts` (`rechercher(saisie)`) ; les recherches dans le journal du MJ. |
 | outils | Fausse tablette : `--search "…"`. Contrôle Docker : saisie libre, page du master absente, page débloquée présente. |
 
-**Reste côté front (Joao)** : brancher `FakeGoogle.vue` sur `rechercher()` / `state/recherche.ts` et supprimer `client/src/data/recherches.ts` (qui lit `search.yaml` au build).
+**Côté front (Joao), fait** : `FakeGoogle.vue` utilise `rechercher()` / `state/recherche.ts` ; `client/src/data/recherches.ts` (qui lisait `search.yaml` au build), l'alias `@scenarios` et la copie de `scenarios/` à l'étape de build du `Dockerfile` sont supprimés.
 
 ---
 

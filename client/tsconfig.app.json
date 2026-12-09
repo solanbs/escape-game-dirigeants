@@ -15,8 +15,7 @@
     "esModuleInterop": true,
     "types": ["vite/client"],
     "paths": {
-      "@/*": ["./src/*"],
-      "@scenarios/*": ["../scenarios/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]

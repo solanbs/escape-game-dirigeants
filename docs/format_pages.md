@@ -134,7 +134,7 @@ Les `url` des résultats doivent correspondre aux `url` des pages : sinon, ou si
 
 Un pluriel en -s ou -x est reconnu (`offre` trouve « offres ») ; pour le reste (conjugaisons, fautes de frappe), utilisez une expression régulière.
 
-Le moteur tourne sur le serveur (étape 9 de plan-back.md, faite) : la tablette envoie la saisie (`search`) et reçoit seulement les résultats. Le front lit encore `search.yaml` directement (provisoire, `client/src/data/recherches.ts`) jusqu'à ce que le faux Google passe par `network/recherche.ts`.
+Le moteur tourne sur le serveur (étape 9 de plan-back.md, faite) : la tablette envoie la saisie (`search`) et reçoit seulement les résultats. Le faux Google du front passe par `network/recherche.ts` : les mots-clés ne quittent jamais le serveur.
 
 ## Ce qui n'est pas dans les pages
 

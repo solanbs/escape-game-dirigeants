@@ -4,6 +4,7 @@ import type { NodeView } from '@escape/shared'
 import '@/styles/style_windows.css'
 import FenetreJournal from '@/components/FenetreJournal.vue'
 import PasswordLock from '@/components/PasswordLock.vue'
+import { connexion } from '@/state/connexion'
 import { journal } from '@/state/journal'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
 import type { Appli } from '@/ecrans'
@@ -275,6 +276,17 @@ function lancerApp(appli: Appli) {
     </div>
 
     <nav class="taskbar" aria-label="Barre des tâches">
+      <!-- Identifiant de la tablette (« ops-2 », donné par le serveur) : le MJ s'en sert
+           pour envoyer un indice à cette tablette. Le point : en ligne / reconnexion. -->
+      <span
+        v-if="connexion.tablette"
+        class="taskbar__tablette"
+        :title="connexion.enLigne ? 'En ligne' : 'Reconnexion…'"
+      >
+        <span class="taskbar__point" :class="{ 'taskbar__point--hors-ligne': !connexion.enLigne }" aria-hidden="true"></span>
+        {{ connexion.tablette }}
+        <span class="sr-only">{{ connexion.enLigne ? '(en ligne)' : '(reconnexion…)' }}</span>
+      </span>
       <div class="taskbar__center">
         <button
           class="taskbar__btn taskbar__start"
@@ -373,4 +385,9 @@ function lancerApp(appli: Appli) {
 /* Pastille « non lus » du Journal (icône du bureau et barre des tâches). */
 .badge-hote { position: relative; }
 .badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; }
+/* Identifiant de la tablette, à gauche de la barre des tâches (l'horloge est à droite). */
+.taskbar__tablette { position: absolute; left: 1rem; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.06); color: #202020; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.taskbar__point { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
+.taskbar__point--hors-ligne { background: #f59e0b; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
