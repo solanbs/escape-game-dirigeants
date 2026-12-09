@@ -18,6 +18,7 @@ export type Registry = {
     setOutputState(id: GatewayId, output: IotOutputState): void
     setInputState(id: GatewayId, input: IotInputState): void
     setState(id: GatewayId, state: IotDeviceState): void
+    clear(): void
     get(id: GatewayId): GatewayEntry | undefined
     getGatewayId(socketId: string): GatewayId | undefined
     getOnline(): GatewayEntry[]
@@ -120,6 +121,17 @@ export function createRegistry(): Registry {
         },
         setState(id, state) {
             setStateInternal(gateways, id, state)
+        },
+        clear() {
+            for (const gateway of gateways.values()) {
+                if (gateway.online) {
+                    notifyStatus(
+                        {gatewayId: gateway.id, online: false, lastSeenAt: gateway.lastSeenAt},
+                        statusHandlers,
+                    )
+                }
+            }
+            gateways.clear()
         },
         getGatewayId(socketId: string): GatewayId | undefined {
             const gateway = Array.from(gateways.values()).find(g => g.socketId === socketId)

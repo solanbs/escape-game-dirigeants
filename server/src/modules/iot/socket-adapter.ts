@@ -180,6 +180,13 @@ export function createSocketAdapter(
             logger.info({socketId: socket.id, gatewayId: hello.gatewayId}, "Gateway connected")
 
             const previousSocket = sockets.get(hello.gatewayId)
+            if (previousSocket && previousSocket.id !== socket.id) {
+                rejectPendingForGateway(
+                    hello.gatewayId,
+                    new Error(`Gateway ${hello.gatewayId} reconnected with a new socket`),
+                )
+            }
+
             sockets.set(hello.gatewayId, socket)
             registry.markOnline(hello.gatewayId, socket.id, Date.now(), hello.state)
 
@@ -372,10 +379,10 @@ export function createSocketAdapter(
         if (!started) return Promise.resolve(undefined);
         started = false
         iot.off('connection', onConnection)
-        iot.disconnectSockets(true)
         rejectAllPendingCommands(new Error('iot adapter stopped'))
-        doorHandlers.clear()
-        codeHandler = undefined
+        sockets.clear()
+        registry.clear()
+        iot.disconnectSockets(true)
 
         logger.info(`socket.io server stopped on namespace ${IOT_NAMESPACE}`)
         return Promise.resolve(undefined);
