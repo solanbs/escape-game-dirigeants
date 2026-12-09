@@ -29,7 +29,7 @@ import type {Namespace, Server, Socket} from "socket.io";
 import {createRegistry} from "./registry.js";
 import {CUES} from "./cues.js";
 import {logger} from "../../logger.js";
-import {randomUUID} from "node:crypto";
+import {randomUUID, timingSafeEqual} from "node:crypto";
 import type {IotAdminPort} from "./admin-port.js";
 import {z} from "zod";
 import {commandAckSchema, deviceStateSchema, eventSchema, helloSchema} from "./protocol-schemas.js";
@@ -62,6 +62,23 @@ function logInvalidIncoming(socket: Socket, eventName: string, issues: z.ZodIssu
         event: eventName,
         issues: issues.map(({code, path, message}) => ({code, path, message})),
     }, "Invalid IoT payload")
+}
+
+function redactGatewayToken(message: string): string {
+    const token = process.env.IOT_GATEWAY_TOKEN
+    return token ? message.split(token).join('[REDACTED]') : message
+}
+
+function errorMessage(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error)
+    return redactGatewayToken(message)
+}
+
+function getUnknownEventType(payload: unknown): string | undefined {
+    if (typeof payload !== 'object' || payload === null || !('type' in payload)) return undefined
+    const type = payload.type
+    if (typeof type !== 'string' || type === 'door' || type === 'code') return undefined
+    return redactGatewayToken(type)
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
@@ -144,9 +161,13 @@ export function createSocketAdapter(
     }
 
     async function execute(command: IotCommandPayload): Promise<IotCommandResult> {
+        const commandType = command.type
+        const commandAction = command.action
         const gatewayId = getMainGatewayId()
         if (!gatewayId) {
-            return {ok: false, error: "No gateway connected"}
+            const error = 'No gateway connected'
+            logger.warn({commandType, commandAction, error}, 'IoT command not sent')
+            return {ok: false, error}
         }
 
         const fullCommand = {
@@ -158,10 +179,15 @@ export function createSocketAdapter(
             await sendCommand(gatewayId, fullCommand)
             return {ok: true}
         } catch (error) {
-            return {
-                ok: false,
-                error: (error instanceof Error ? error.message : String(error))
-            }
+            const message = errorMessage(error)
+            logger.error({
+                gatewayId,
+                commandId: fullCommand.commandId,
+                commandType,
+                commandAction,
+                error: message,
+            }, 'IoT command failed')
+            return {ok: false, error: message}
         }
     }
 
@@ -183,6 +209,17 @@ export function createSocketAdapter(
 
         if (failures.length > 0) {
             const succeededCommands = commands.length - failures.length
+            logger.warn({
+                cue: name,
+                gatewayId: getMainGatewayId(),
+                succeededCommands,
+                totalCommands: commands.length,
+                failures: failures.map(({command, error}) => ({
+                    commandType: command.type,
+                    commandAction: command.action,
+                    error: redactGatewayToken(error),
+                })),
+            }, 'IoT cue completed with failures')
             return {
                 ok: false,
                 error: `Cue ${name}: ${succeededCommands}/${commands.length} commandes appliquées en best effort, sans rollback`,
@@ -259,7 +296,7 @@ export function createSocketAdapter(
     }
 
     function handleCommandAck(socket: Socket, ack: IotCommandAck) {
-        logger.debug({socketId: socket.id, ack}, "Command ACK received")
+        logger.debug({socketId: socket.id, commandId: ack.commandId, ok: ack.ok}, "Command ACK received")
 
         const gatewayId = registry.getGatewayId(socket.id)
         if (!gatewayId) return
@@ -292,7 +329,12 @@ export function createSocketAdapter(
     }
 
     async function handleEvent(socket: Socket, event: IotEvent) {
-        logger.debug({socketId: socket.id, event}, "Event received")
+        logger.debug({
+            socketId: socket.id,
+            eventId: event.eventId,
+            eventType: event.type,
+            deviceId: event.deviceId,
+        }, "Event received")
         const gatewayId = registry.getGatewayId(socket.id)
         if (!gatewayId) return
         registry.touch(gatewayId, Date.now())
@@ -335,11 +377,17 @@ export function createSocketAdapter(
                             }
                         })
                     } catch (err) {
-                        logger.error({err}, "Error in code handler")
+                        const error = errorMessage(err)
+                        logger.error({
+                            socketId: socket.id,
+                            eventId: event.eventId,
+                            deviceId: event.deviceId,
+                            error,
+                        }, "Error in code handler")
                         socket.emit(IOT_EVENTS.EVENT_ACK, {
                             eventId: event.eventId,
                             ok: false,
-                            error: err instanceof Error ? err.message : String(err)
+                            error,
                         })
                     }
                 } else {
@@ -394,7 +442,15 @@ export function createSocketAdapter(
             return
         }
 
-        if (socket.handshake.auth?.token !== expected) {
+        const token = socket.handshake.auth?.token
+        if (typeof token !== 'string') {
+            next(new Error('unauthorized'))
+            return
+        }
+
+        const actual = Buffer.from(token)
+        const configured = Buffer.from(expected)
+        if (actual.length !== configured.length || !timingSafeEqual(actual, configured)) {
             next(new Error('unauthorized'))
             return
         }
@@ -424,7 +480,12 @@ export function createSocketAdapter(
         socket.on(IOT_EVENTS.EVENT, (payload: unknown) => {
             const parsed = eventSchema.safeParse(payload)
             if (!parsed.success) {
-                logInvalidIncoming(socket, IOT_EVENTS.EVENT, parsed.error.issues)
+                const eventType = getUnknownEventType(payload)
+                if (eventType !== undefined) {
+                    logger.warn({socketId: socket.id, eventType}, 'Unknown IoT event type')
+                } else {
+                    logInvalidIncoming(socket, IOT_EVENTS.EVENT, parsed.error.issues)
+                }
                 return
             }
             handleEvent(socket, parsed.data).catch(err => {

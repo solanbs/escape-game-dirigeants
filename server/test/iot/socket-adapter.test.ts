@@ -60,7 +60,7 @@ afterEach(async () => {
     else process.env.IOT_GATEWAY_TOKEN = originalToken
 })
 
-function gatewayClient(token = GATEWAY_TOKEN): Socket {
+function gatewayClient(token: unknown = GATEWAY_TOKEN): Socket {
     const socket = connect(`${url}${IOT_NAMESPACE}`, {
         auth: {token},
         reconnection: false,
@@ -103,9 +103,12 @@ function nextCommand(socket: Socket): Promise<IotCommand> {
 }
 
 describe('adaptateur IoT Socket.IO', () => {
-    it('refuse une gateway avec un token invalide', async () => {
-        const socket = gatewayClient('wrong-token')
-        await assert.rejects(waitForConnection(socket), /unauthorized/)
+    it('refuse les tokens invalides ou non textuels sans les journaliser', async () => {
+        for (const token of ['wrong-token', 42, null, {value: GATEWAY_TOKEN}]) {
+            const socket = gatewayClient(token)
+            await assert.rejects(waitForConnection(socket), /unauthorized/)
+        }
+        assert.equal(JSON.stringify(vi.mocked(logger.warn).mock.calls).includes(GATEWAY_TOKEN), false)
     })
 
     it('authentifie la gateway, échange HELLO/WELCOME et expose son état', async () => {
@@ -186,8 +189,20 @@ describe('adaptateur IoT Socket.IO', () => {
         await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 3))
         assert.equal(doorReceived, false)
 
-        socket.emit(IOT_EVENTS.STATE, {lights: 'invalid', audio: null, door: 'ajar'})
+        socket.emit(IOT_EVENTS.EVENT, {
+            eventId: 'future-event',
+            type: 'movement',
+            deviceId: 'sensor-main',
+            at: Date.now(),
+        })
         await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 4))
+        assert.ok(vi.mocked(logger.warn).mock.calls.some(([context, message]) => (
+            message === 'Unknown IoT event type' &&
+            JSON.stringify(context).includes('movement')
+        )))
+
+        socket.emit(IOT_EVENTS.STATE, {lights: 'invalid', audio: null, door: 'ajar'})
+        await vi.waitFor(() => assert.equal(vi.mocked(logger.warn).mock.calls.length, 5))
         assert.deepEqual(adapter.port.getSnapshot().gateways[0].state, {
             lights: 'alarm',
             audio: null,
@@ -235,6 +250,37 @@ describe('adaptateur IoT Socket.IO', () => {
                 error: 'audio device unavailable',
             }],
         })
+        const cueLog = vi.mocked(logger.warn).mock.calls.find(([, message]) => (
+            message === 'IoT cue completed with failures'
+        ))
+        assert.ok(cueLog)
+        assert.match(JSON.stringify(cueLog[0]), /succeededCommands/)
+        assert.match(JSON.stringify(cueLog[0]), /audio/)
+    })
+
+    it('journalise une erreur de commande avec contexte sans divulguer le token', async () => {
+        const socket = gatewayClient()
+        await hello(socket, 'gw-1')
+
+        const commandReceived = nextCommand(socket)
+        const resultPromise = adapter.admin.setLight('alarm')
+        const command = await commandReceived
+        socket.emit(IOT_EVENTS.COMMAND_ACK, {
+            commandId: command.commandId,
+            ok: false,
+            error: `device failure: ${GATEWAY_TOKEN}`,
+        })
+
+        const result = await resultPromise
+        assert.deepEqual(result, {ok: false, error: 'device failure: [REDACTED]'})
+
+        const errorLog = vi.mocked(logger.error).mock.calls.find(([, message]) => (
+            message === 'IoT command failed'
+        ))
+        assert.ok(errorLog)
+        assert.match(JSON.stringify(errorLog[0]), /gw-1/)
+        assert.match(JSON.stringify(errorLog[0]), /commandId/)
+        assert.equal(JSON.stringify(errorLog).includes(GATEWAY_TOKEN), false)
     })
 
     it('répond par un EVENT_ACK d’échec si le traitement du code dépasse le délai', async () => {
