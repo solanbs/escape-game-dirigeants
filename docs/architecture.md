@@ -745,6 +745,8 @@ Le moteur ne voit que l'interface `IotPort`. Le raccordement se fait dans `app.t
 | session → gateway | `getSessionId()`, `getDesiredState()` | l'id vient de la session active ; l'état désiré découle des cues joués | ⏳ (valeurs temporaires dans `index.ts`) |
 | supervision | `getSnapshot()`, `onGatewayStatus()` | affichés dans la console MJ | ⏳ |
 
+Test manuel audio : `IOT_AUDIO_SMOKE_TEST=1` joue la piste configurée par `IOT_AUDIO_SMOKE_TRACK` (défaut `alarm.mp3`) quand la gateway est en ligne. Le code est isolé dans `server/src/dev/audio-smoke.ts` ; il peut être activé explicitement en développement comme en Docker, et ses timers sont nettoyés à l'arrêt du serveur.
+
 ### 11.5 Points encore ouverts
 
 - Sémantique exacte de `null` dans `IotDesiredState` : « éteint/arrêté » ou « ne rien changer ».
