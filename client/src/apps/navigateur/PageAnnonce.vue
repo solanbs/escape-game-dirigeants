@@ -8,7 +8,7 @@
  */
 import { computed } from 'vue'
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import type { AnnonceData, PageView } from '@escape/shared'
 import Annonce from '@/templates/Annonce.vue'
 
@@ -16,7 +16,7 @@ const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
 
 // computed (et pas const) : quand le serveur envoie un page:update, `page` change
-// et l'affichage suit. App.vue ne nous donne qu'une page au template « Annonce ».
+// et l'affichage suit. Navigateur.vue ne nous donne qu'une page au template « Annonce ».
 const data = computed(() => props.page.data as AnnonceData)
 
 </script>

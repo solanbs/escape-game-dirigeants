@@ -5,7 +5,7 @@
  * ou page disparue (page:update avec page: null). Lit state/pages.ts.
  */
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import { pageOuverte } from '@/state/pages'
 
 defineEmits<{ back: []; google: [] }>()

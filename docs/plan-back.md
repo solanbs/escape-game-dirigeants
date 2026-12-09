@@ -364,7 +364,7 @@ Tests : `deroule.test.ts` (chaque faute de `scenario.yaml` rend le scénario inv
 | front | `network/recherche.ts` → `state/recherche.ts` (`rechercher(saisie)`) ; les recherches dans le journal du MJ. |
 | outils | Fausse tablette : `--search "…"`. Contrôle Docker : saisie libre, page du master absente, page débloquée présente. |
 
-**Côté front (Joao), fait** : `FakeGoogle.vue` utilise `rechercher()` / `state/recherche.ts` ; `client/src/data/recherches.ts` (qui lisait `search.yaml` au build), l'alias `@scenarios` et la copie de `scenarios/` à l'étape de build du `Dockerfile` sont supprimés.
+**Côté front (Joao), fait** : `Google.vue` utilise `rechercher()` / `state/recherche.ts` ; `client/src/data/recherches.ts` (qui lisait `search.yaml` au build), l'alias `@scenarios` et la copie de `scenarios/` à l'étape de build du `Dockerfile` sont supprimés.
 
 ---
 

@@ -1,6 +1,6 @@
 /*
  * PROVISOIRE : données du jeu encore écrites en TypeScript, pour la messagerie
- * (FakeMail.vue) et le bureau de Maël (BureauWindows.vue).
+ * (Mail.vue) et le bureau de Maël (BureauWindows.vue).
  *
  * Dans l'architecture cible (docs/architecture.md), elles deviennent des nœuds
  * du scénario (scenario.yaml) gérés par le serveur. Les pages et les recherches

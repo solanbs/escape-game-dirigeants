@@ -17,7 +17,7 @@ defineProps<{ avecCourrier: boolean; ongletSite?: string | null }>()
 
 const emit = defineEmits<{
   close: []
-  /** url de la page cliquée : App.vue la demande au serveur (page:watch). */
+  /** url de la page cliquée : Navigateur.vue la demande au serveur (page:watch). */
   openSite: [url: string]
   openMail: []
   /** × de l'onglet de la page : on ferme cet onglet. */

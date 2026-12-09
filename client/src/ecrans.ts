@@ -17,7 +17,7 @@
  * protège rien, c'est le serveur qui vérifie chaque action (`allow`).
  */
 import type { Component } from 'vue'
-import BureauWindows from '@/components/BureauWindows.vue'
+import BureauWindows from '@/os/BureauWindows.vue'
 
 /** Une application du bureau. */
 export type Appli =
