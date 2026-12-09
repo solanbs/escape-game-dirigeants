@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+/*
+ * L'écran « bureau Windows » : le menu Démarrer, les icônes du bureau, les fenêtres
+ * (Explorateur, Journal, verrous, dans os/Fenetre.vue) et la barre des tâches
+ * (os/BarreDesTaches.vue). Toutes les icônes viennent des nœuds de la vue
+ * (CLAUDE.md §3.11), sauf le Journal.
+ */
+import { computed, ref, watch } from 'vue'
 import type { NodeView } from '@escape/shared'
 import '@/styles/style_windows.css'
 import FenetreJournal from '@/apps/journal/FenetreJournal.vue'
 import PasswordLock from '@/apps/verrou/PasswordLock.vue'
 import Application from '@/os/Application.vue'
+import BarreDesTaches from '@/os/BarreDesTaches.vue'
+import Fenetre from '@/os/Fenetre.vue'
 import { appsA, donneesApp, estOuvrable, ICONES } from '@/os/applications'
-import { connexion } from '@/state/connexion'
 import { journal } from '@/state/journal'
 import { dossiersMael, type FichierBureau } from '@/data/scenario'
 
@@ -23,6 +30,8 @@ const props = defineProps<{
 
 const surBureau = computed(() => appsA(props.applications, 'bureau'))
 const dansBarre = computed(() => appsA(props.applications, 'barre'))
+/** L'`app` dont une fenêtre du bureau est ouverte (bouton surligné dans la barre). */
+const appOuverte = computed(() => (explorateurOuvert.value ? 'Files' : null))
 const dansMenu = computed(() => appsA(props.applications, 'menu'))
 /** L'explorateur n'existe que si le scénario donne un nœud App `Files` à cette tablette. */
 const aFichiers = computed(() => props.applications.some((n) => donneesApp(n).app === 'Files'))
@@ -42,6 +51,10 @@ const verrouOuvertId = ref<string | null>(null)
 const verrouOuvert = computed(() => props.verrous.find((n) => n.id === verrouOuvertId.value) ?? null)
 const labelDe = (node: NodeView) => (node.data as { label: string }).label
 const estResolu = (node: NodeView) => (node.data as { solved: boolean }).solved
+/** Le verrou ouvert, pour son bouton dans la barre des tâches. */
+const verrouBarre = computed(() =>
+  verrouOuvert.value ? { label: labelDe(verrouOuvert.value), resolu: estResolu(verrouOuvert.value) } : null,
+)
 
 // Application « Journal » : toujours là, quel que soit l'écran (chaque tablette a son journal).
 const journalOuvert = ref(false)
@@ -61,12 +74,15 @@ function ouvrirJournal() {
   menuOuvert.value = false
 }
 
+function basculerJournal() {
+  if (journalOuvert.value) journalOuvert.value = false
+  else ouvrirJournal()
+}
+
 function ouvrirVerrou(id: string) {
   verrouOuvertId.value = id
   menuOuvert.value = false
 }
-const maintenant = ref(new Date())
-let horloge: number
 
 // Explorateur de fichiers
 const explorateurOuvert = ref(false)
@@ -91,29 +107,6 @@ const basculerMenu = () => {
 const eteindrePC = () => {
   window.alert('Extinction du système...')
 }
-
-const formatDate = () =>
-  maintenant.value.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  })
-
-const formatHeure = () =>
-  maintenant.value.toLocaleTimeString('fr-FR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-
-onMounted(() => {
-  horloge = window.setInterval(() => {
-    maintenant.value = new Date()
-  }, 1000)
-})
-
-onUnmounted(() => {
-  window.clearInterval(horloge)
-})
 
 /**
  * Ouvre l'application `app` d'un nœud App (bureau, barre des tâches ou menu).
@@ -193,22 +186,26 @@ function ouvrirApp(app: string) {
       </button>
 
       <!-- Fenêtre de déverrouillage -->
-      <section v-if="verrouOuvert" class="fenetre-verrou" :aria-label="labelDe(verrouOuvert)">
-        <header class="fenetre-verrou__titre">
-          <span>{{ estResolu(verrouOuvert) ? '🔓' : '🔒' }} {{ labelDe(verrouOuvert) }}</span>
-          <button type="button" aria-label="Fermer" @click="verrouOuvertId = null">×</button>
-        </header>
+      <Fenetre
+        v-if="verrouOuvert"
+        class="fenetre-verrou"
+        :titre="labelDe(verrouOuvert)"
+        :icone="estResolu(verrouOuvert) ? '🔓' : '🔒'"
+        @fermer="verrouOuvertId = null"
+      >
         <div class="fenetre-verrou__corps">
           <PasswordLock :key="verrouOuvert.id" :node="verrouOuvert" />
         </div>
-      </section>
+      </Fenetre>
 
       <!-- Explorateur de fichiers -->
-      <section v-if="explorateurOuvert && aFichiers" class="explorer" aria-label="Explorateur de fichiers">
-        <header class="explorer__title">
-          <span>📁 {{ dossierActif.nom }} — Maël Morin</span>
-          <button type="button" aria-label="Fermer" @click="explorateurOuvert = false">×</button>
-        </header>
+      <Fenetre
+        v-if="explorateurOuvert && aFichiers"
+        class="explorer"
+        :titre="`${dossierActif.nom} — Maël Morin`"
+        icone="📁"
+        @fermer="explorateurOuvert = false"
+      >
         <div class="explorer__body">
           <nav class="explorer__nav">
             <button
@@ -239,95 +236,26 @@ function ouvrirApp(app: string) {
             <pre>{{ fichierOuvert.contenu }}</pre>
           </article>
         </div>
-      </section>
+      </Fenetre>
     </div>
 
-    <nav class="taskbar" aria-label="Barre des tâches">
-      <!-- Identifiant de la tablette (« ops-2 », donné par le serveur) : le MJ s'en sert
-           pour envoyer un indice à cette tablette. Le point : en ligne / reconnexion. -->
-      <span
-        v-if="connexion.tablette"
-        class="taskbar__tablette"
-        :title="connexion.enLigne ? 'En ligne' : 'Reconnexion…'"
-      >
-        <span class="taskbar__point" :class="{ 'taskbar__point--hors-ligne': !connexion.enLigne }" aria-hidden="true"></span>
-        {{ connexion.tablette }}
-        <span class="sr-only">{{ connexion.enLigne ? '(en ligne)' : '(reconnexion…)' }}</span>
-      </span>
-      <div class="taskbar__center">
-        <button
-          class="taskbar__btn taskbar__start"
-          :class="{ 'taskbar__btn--active': menuOuvert }"
-          type="button"
-          aria-label="Menu Démarrer"
-          @click="basculerMenu"
-        >
-          <span class="win-icon" aria-hidden="true">
-            <span class="blue-square"></span><span class="blue-square"></span>
-            <span class="blue-square"></span><span class="blue-square"></span>
-          </span>
-        </button>
-        <button class="taskbar__btn" type="button" aria-label="Recherche">🔍</button>
-        <!-- Applications épinglées : les nœuds App placés dans la barre -->
-        <button
-          v-for="node in dansBarre"
-          :key="node.id"
-          class="taskbar__btn"
-          :class="{ 'taskbar__btn--active': donneesApp(node).app === 'Files' && explorateurOuvert }"
-          type="button"
-          :disabled="!ouvrable(node)"
-          :aria-label="donneesApp(node).title"
-          :title="donneesApp(node).title"
-          @click="ouvrirApp(donneesApp(node).app)"
-        >
-          {{ iconeDe(node) }}
-        </button>
-        <button
-          class="taskbar__btn badge-hote"
-          :class="{ 'taskbar__btn--active': journalOuvert }"
-          type="button"
-          aria-label="Journal"
-          @click="journalOuvert ? (journalOuvert = false) : ouvrirJournal()"
-        >
-          📓<span v-if="nonLus" class="badge">{{ nonLus }}</span>
-        </button>
-        <button
-          v-if="verrouOuvert"
-          class="taskbar__btn taskbar__btn--active"
-          type="button"
-          :aria-label="labelDe(verrouOuvert)"
-          :title="labelDe(verrouOuvert)"
-        >
-          {{ estResolu(verrouOuvert) ? '🔓' : '🔒' }}
-        </button>
-      </div>
-      <time class="taskbar__clock">
-        {{ formatHeure() }}<br />
-        <small>{{ formatDate() }}</small>
-      </time>
-    </nav>
+    <BarreDesTaches
+      :applications="dansBarre"
+      :menu-ouvert="menuOuvert"
+      :journal-ouvert="journalOuvert"
+      :non-lus="nonLus"
+      :app-ouverte="appOuverte"
+      :verrou="verrouBarre"
+      @menu="basculerMenu"
+      @journal="basculerJournal"
+      @ouvrir="ouvrirApp"
+    />
   </main>
 </template>
 
 <style scoped>
-.explorer {
-  position: absolute;
-  top: 60px;
-  left: 140px;
-  width: min(820px, 80vw);
-  height: 480px;
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  color: #202124;
-  border: 1px solid #9aa0a6;
-  border-radius: 8px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
-  z-index: 5;
-  overflow: hidden;
-}
-.explorer__title { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #e8eaed; font-size: 14px; }
-.explorer__title button { border: 0; background: transparent; font-size: 18px; cursor: pointer; }
+/* Place et taille des fenêtres (le cadre est dans os/Fenetre.vue). */
+.explorer { top: 60px; left: 140px; width: min(820px, 80vw); height: 480px; z-index: 5; }
 .explorer__body { display: grid; grid-template-columns: 170px 1fr 1fr; flex: 1; min-height: 0; }
 .explorer__nav { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid #e0e0e0; }
 .explorer__nav button { text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
@@ -337,37 +265,12 @@ function ouvrirApp(app: string) {
 .explorer__file:hover { background: #f1f3f4; }
 .explorer__viewer { padding: 12px 16px; overflow: auto; }
 .explorer__viewer pre { white-space: pre-wrap; font-family: Consolas, monospace; font-size: 13px; line-height: 1.5; }
-.fenetre-verrou {
-  position: absolute;
-  top: 120px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(420px, 90vw);
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  color: #202124;
-  border: 1px solid #9aa0a6;
-  border-radius: 8px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
-  z-index: 6;
-  overflow: hidden;
-}
-.fenetre-verrou__titre { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; background: #e8eaed; font-size: 14px; }
-.fenetre-verrou__titre button { border: 0; background: transparent; font-size: 18px; cursor: pointer; }
+.fenetre-verrou { top: 120px; left: 50%; transform: translateX(-50%); width: min(420px, 90vw); z-index: 6; }
 .fenetre-verrou__corps { padding: 16px; }
 /* Le PasswordLock est déjà dans une fenêtre : pas de carte dans la carte. */
 .fenetre-verrou__corps :deep(.verrou) { padding: 0; box-shadow: none; background: transparent; }
 /* Le libellé est déjà dans le titre de la fenêtre : masqué à l'œil, gardé pour les lecteurs d'écran. */
 .fenetre-verrou__corps :deep(.verrou__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Application que le front ne sait pas encore ouvrir (barre, menu) : grisée. */
-.taskbar__btn:disabled, .start-menu__app:disabled { opacity: 0.5; cursor: default; }
-/* Pastille « non lus » du Journal (icône du bureau et barre des tâches). */
-.badge-hote { position: relative; }
-.badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; }
-/* Identifiant de la tablette, à gauche de la barre des tâches (l'horloge est à droite). */
-.taskbar__tablette { position: absolute; left: 1rem; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.06); color: #202020; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.taskbar__point { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
-.taskbar__point--hors-ligne { background: #f59e0b; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Application que le front ne sait pas encore ouvrir (menu Démarrer) : grisée. */
+.start-menu__app:disabled { opacity: 0.5; cursor: default; }
 </style>

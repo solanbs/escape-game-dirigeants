@@ -9,12 +9,15 @@ Liste de travail du front (`client/`), tirée de [architecture.md](./architectur
 
 **Où en est le back (9 décembre)** : étapes 1 à 9 et 11 faites, 12 en partie.
 Côté front, sont branchés : pages, commandes, vue (champs de saisie, mail,
-compte à rebours), journal et notifications, faux Google.
+compte à rebours), journal et notifications, faux Google, et le bureau construit
+depuis les nœuds (chaque icône vient d'un nœud `App` ou `PasswordLock`).
 
 **Ordre conseillé pour la suite** :
-1. Le courrier et les fichiers de Maël (section 8) : décidés, attendent Lucas pour le moyen.
-2. Les applications du scénario (shell, exfiltration, ransomware, fin) (section 8).
-3. Le style (sections 10 et 11).
+1. Commiter le découpage de `BureauWindows.vue` (section 1).
+2. Les applications du scénario dont l'icône est déjà là, grisée : Shell, Cracker, Exfiltration (section 8).
+3. Le courrier et les fichiers de Maël (section 8) : décidés, attendent Lucas pour le moyen.
+4. Ransomware et écran de fin (section 8).
+5. Le style (sections 10 et 11).
 
 **Le modèle à suivre** pour tout ce qui parle au serveur (CLAUDE.md, front) :
 `network/` (seul à toucher le socket) → `state/` (état réactif, lu par les
@@ -31,29 +34,35 @@ Exemple de référence : `network/connexion.ts`, `state/connexion.ts`,
 - [x] Les 7 templates de page : `Article`, `Site`, `Annonce`, `Forum`, `IndexFile`, `Facebook`, `Linkedin`, et les blocs (`Blocs.vue`)
 - [x] Les types partagés des templates : `shared/src/templates/` (`Bloc.ts`, `Communs.ts`, un fichier par template)
 - [x] Une enveloppe par template (`apps/navigateur/Page*.vue`) : barre du faux navigateur + template
-- [x] Les 24 pages du scénario Carbona s'affichent (lues au build, provisoire)
+- [x] Les 24 pages du scénario Carbona s'affichent (servies par le serveur, section 3)
 - [x] Faux Google branché sur la recherche du serveur (`network/recherche.ts`) : résultats filtrés par rôle et par avancement
 - [x] Tri du bureau : plus d'onglet « Page actuelle » ni de barre de navigation, arrivée sur le bureau, bouton « Quitter », menu Démarrer limité au scénario, icônes rangées automatiquement
 - [x] Pages servies par le serveur, barre d'adresse, onglets du faux navigateur (section 3)
 - [x] Champ de saisie `PasswordLock.vue` branché sur `cmd` (section 4)
+- [x] Bureau construit depuis les nœuds de la vue : applications (nœuds `App`, champ `emplacements`) et verrous (section 5)
 - [x] *(Lucas)* `network/journal.ts` + `state/journal.ts`, `network/recherche.ts` + `state/recherche.ts`, back-office complet (tableau de bord, indices, journal, forcer, voir comme un rôle)
 
 ## 1. À pousser maintenant
 
-- [ ] Le `Makefile` (non suivi) : sa cible `tout` appelle encore `front`, qui n'existe plus ; corriger avant de le commiter (ou ne pas le commiter)
+- [x] Commiter et pousser le bureau construit depuis les nœuds (commit `1e5a8c6`, « Update architecture »)
+- [ ] Vérifier que la CI est verte sur ce push (onglet **Actions** du dépôt) : `check-docker.sh` avait changé (vue des ops : `browser, explorateur, cracker`) et `check:docker` n'avait pas été relancé en local
+- [ ] Commiter le découpage de `BureauWindows.vue` (`Fenetre.vue`, `BarreDesTaches.vue`, `FenetreJournal.vue`, `style_windows.css`) : front seulement ; `npm run check` vert
+- [ ] Envoyer à l'équipe scénario les messages préparés : chaque icône vient d'un nœud, raccourcis du bureau de Maël, Cracker, liens dans les pages, choix CVE ou GTFOBins (étape 5)
 - [ ] Avant chaque push : `npm run check` puis `npm run check:docker` (« ✅ Docker OK ») (CLAUDE.md §7)
 
 ## 2. Une interface par rôle
 
 Le front ne connaît aucun rôle (CLAUDE.md §3.4) : il connaît des **écrans**.
 `config.yaml` donne un écran à chaque rôle (`ecran`, reçu dans `welcome`,
-`connexion.ecran`) ; `client/src/ecrans.ts` dit quelles applications a chaque écran.
+`connexion.ecran`) ; `client/src/ecrans.ts` ne dit que le composant de l'écran.
+**Ce que voit un rôle**, ce sont les nœuds qui lui sont `visible` dans le scénario
+(CLAUDE.md §3.11).
 
 - [x] `client/src/ecrans.ts` : écrans `bureau` et `bureau-lecture` (le composant seulement ; les applications viennent des nœuds `App`)
-- [x] Le bureau (icônes, barre des tâches, menu Démarrer) et le faux Google (lien Gmail) n'affichent que les applications de l'écran
-- [x] Carbona : master → `bureau` (actif), ops → `bureau-lecture` (lecture) ; documenté dans architecture.md §5.5
-- [ ] Scénario `demo` : ops est encore en `bureau` (un test du serveur attend cette valeur, à voir avec Lucas)
-- [ ] Remplacer ce tri par le bureau construit à partir de la vue (`view`, voir section 5) : le back est prêt
+- [x] Le bureau (icônes, barre des tâches, menu Démarrer) et le faux Google (lien Gmail) n'affichent que les nœuds `App` visibles par le rôle (vérifié : les ops de la démo n'ont pas de Courrier)
+- [x] Carbona : master → `bureau`, ops → `bureau-lecture` ; aujourd'hui les deux écrans s'affichent pareil, la différence vient des nœuds
+- [x] ~~Scénario `demo` : ops encore en `bureau`~~ : sans objet, l'écran ne décide plus des applications
+- [x] Remplacer ce tri par le bureau construit à partir de la vue (section 5)
 
 ## 3. Les pages servies par le serveur *(la plus grosse tâche, faisable tout de suite)*
 
@@ -89,10 +98,11 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [x] *(Lucas)* écouter `view` : déjà fait dans `network/connexion.ts`, rangée dans `connexion.vue` (`state/connexion.ts`) ; pas besoin de `state/vue.ts`
 - [x] Un nœud inactif n'est **pas** envoyé (il apparaît dans `nodes` quand il s'active) : vérifié avec la session de Maël
 - [x] Le bureau construit à partir de `nodes` : **chaque icône vient d'un nœud** (CLAUDE.md §3.11, décidé avec Lucas). Nœuds `App` → icônes du bureau, de la barre des tâches et du menu Démarrer selon leur champ `emplacements` (`os/applications.ts`, `os/Application.vue`, `BureauWindows.vue`, prop `applications`) ; `Browser`, `Mail`, `Files` s'ouvrent, les autres (`Shell`, `Cracker`, `Exfil`) sont grisées. Nœuds `App` `Mail` (Courrier) et `Files` (Explorateur) ajoutés aux scénarios demo et Carbona ; `ecrans.ts` ne donne plus d'applications
-- [ ] Les raccourcis « Ce PC », « Documents », « Corbeille », « Pense-bête » ont disparu du bureau (pas de nœud) : les remettre, si besoin, avec des nœuds (à voir avec le scénario)
+- [ ] Les raccourcis « Ce PC », « Documents », « Corbeille », « Pense-bête » ont disparu du bureau (pas de nœud ; le Pense-bête reste dans l'Explorateur, dossier Bureau) : les remettre, si besoin, avec des nœuds (à voir avec le scénario, lié au Bureau de Maël, section 8)
+- [x] Le Journal est la seule icône qui ne vient pas d'un nœud (natif du moteur, sur chaque tablette) : **exception confirmée par Lucas**
 - [x] Les champs de saisie (`PasswordLock`) : une icône 🔒 par nœud sur le bureau (🔓 une fois résolu), qui ouvre une fenêtre avec `PasswordLock.vue` (`BureauWindows.vue`, prop `verrous`) ; un nœud qui apparaît (session de Maël) ajoute son icône
 - [ ] Si un champ doit avoir un écran à lui (boîtier d'alarme, écran de connexion Windows…) : il faudra un indice d'emplacement dans la vue (question posée à Lucas)
-- [x] Afficher l'écran indiqué par `ecran` (`config.yaml`) : `ecrans.ts` donne pour chaque écran son composant (`affichage`) et ses applications ; `shells/Bureau.vue` affiche `ecranDe(connexion.ecran).affichage`
+- [x] Afficher l'écran indiqué par `ecran` (`config.yaml`) : `ecrans.ts` donne pour chaque écran son composant (`affichage`) ; `shells/Bureau.vue` affiche `ecranDe(connexion.ecran).affichage` (écran inconnu → `bureau` + avertissement)
 
 ## 6. Le journal et les indices *(back prêt : étape 7)*
 
@@ -120,24 +130,28 @@ Le front ne lit plus aucun fichier de `scenarios/` : l'exception de CLAUDE.md §
 - [x] `Google.vue` appelle `rechercher()` (`network/recherche.ts`) et affiche `recherche.resultats` (`url`, `title`, `snippet`) ; « Recherche… » pendant l'attente, « Aucun résultat » si vide ; testé sur `demo` (filtre par rôle et par avancement) et Carbona
 - [x] « J'ai de la chance » : **décidé, le bouton reste mais ne fait rien** ; `expressionAuHasard` supprimé (les mots-clés ne quittent plus le serveur)
 - [x] Supprimé : `client/src/data/recherches.ts`, l'alias `@scenarios` (`vite.config.ts` et `tsconfig.app.json`), la copie de `scenarios/` à l'étape de build du `Dockerfile` (celle de l'image finale reste : le serveur en a besoin) ; `npm run check` et `npm run check:docker` verts
-- [ ] Tester sur les deux scénarios : `demo` (« notice supersecure » n'apparaît qu'après l'alarme) et Carbona
+- [x] Tester sur les deux scénarios : `demo` (« notice supersecure » n'apparaît qu'après l'alarme) et Carbona
 
 ## 8. Les applications du scénario
 
 - [ ] **Courrier** — *décidé : les mails viennent du scénario et arrivent dans l'appli Courrier.* ⏳ Attend Lucas : comment le contenu des mails s'écrit dans le scénario et arrive à la tablette (`MailThread` ne donne aujourd'hui que `{ contact, envoyes }` et l'entrée `send`). Ensuite : `Mail.vue` affiche les mails reçus du serveur, envoie avec `cmd`, et on supprime ses textes et ceux de `data/scenario.ts`
 - [ ] **Bureau de Maël** — *décidé : ses fichiers (identifiants, manuel du remote shell, pense-bête) viennent du serveur.* ⏳ Attend Lucas pour le moyen : pages (template `IndexFile`, servies avec `page:watch` comme les sites), nouveau type de nœud, ou autre. Ensuite : réécrire l'Explorateur de `BureauWindows.vue` dessus, puis supprimer `data/scenario.ts`
-- [ ] **Shell simplifié** : élévation de privilèges (version d'un logiciel → CVE → shell root, ou GTFOBins), simulation guidée, sans action sur un vrai système
-- [ ] **Exfiltration** : vol des plans aéro, simulé
+Pour brancher une nouvelle application : son `app` dans `OUVRABLES` (`os/applications.ts`, l'icône n'est plus grisée) et ce qu'elle ouvre dans `ouvrirApp` (`os/BureauWindows.vue`). Son icône apparaît dès que le scénario a le nœud `App`.
+
+- [ ] **Shell simplifié** (`app: Shell`, nœud `shell` de la démo, icône déjà là, grisée) : élévation de privilèges (version d'un logiciel → CVE → shell root, ou GTFOBins), simulation guidée, sans action sur un vrai système
+  - ⏳ attend l'équipe scénario (CVE ou GTFOBins ; commandes, réponses, commande gagnante) et Lucas (un nœud qui reçoit une ligne tapée et renvoie la réponse : c'est du contenu de jeu, donc côté serveur)
+  - ensuite, côté front : une fenêtre terminal (`Fenetre.vue`) qui envoie chaque ligne avec `envoyer(...)` et affiche la réponse
+- [ ] **Exfiltration** (`app: Exfil`, nœud `exfil` de la démo, icône déjà là, grisée) : vol des plans aéro, simulé
 - [ ] **Ransomware simulé** : l'impact à l'écran, sans chiffrement réel
 - [ ] **Écran de fin et débrief** : gestion de crise, réponse à incident
-- [ ] **Cracker** (prévu dans architecture.md §3, `apps/`) : à confirmer avec le scénario
+- [ ] **Cracker** (`app: Cracker`, nœud `cracker` de la démo, icône déjà là, grisée) : à confirmer avec le scénario (pas encore de nœud dans Carbona)
 
 ## 9. Ranger le front selon l'architecture (architecture.md §3)
 
-- [x] `client/src/os/` : `BureauWindows.vue` (bureau, fenêtres, barre des tâches), `Notifications.vue`, `Timer.vue`, `Application.vue`
+- [x] `client/src/os/` : `BureauWindows.vue` (bureau, menu Démarrer), `Fenetre.vue`, `BarreDesTaches.vue`, `Notifications.vue`, `Timer.vue`, `Application.vue` + `applications.ts`
 - [x] `client/src/apps/` : `navigateur/` (`Navigateur.vue` = Google + enveloppes + onglets, `Google.vue`, `BarreNavigateur.vue`, `Page*.vue`), `courrier/` (`Mail.vue`, `MailThread.vue`), `journal/` (`FenetreJournal.vue`), `verrou/` (`PasswordLock.vue`)
 - [x] `shells/Bureau.vue` : la partie application d'`App.vue` (écran du rôle, applications ouvertes, nœuds de la vue, notifications, « Quitter ») ; `App.vue` ne fait plus que choisir le shell
-- [ ] Plus tard : découper `os/BureauWindows.vue` (une `Fenetre.vue` commune pour l'Explorateur, le Journal et les verrous ; la barre des tâches à part)
+- [x] Découper `os/BureauWindows.vue` : `os/Fenetre.vue` (cadre commun : titre, icône, × ; la place et la taille viennent du parent, par une classe) pour l'Explorateur, le Journal et les verrous ; `os/BarreDesTaches.vue` (identifiant de la tablette, Démarrer, applications épinglées, Journal, verrou ouvert, horloge) ; pastille « non lus » dans `style_windows.css`
 
 ## 10. Le back-office du MJ (côté front)
 
@@ -147,10 +161,15 @@ Le front ne lit plus aucun fichier de `scenarios/` : l'exception de CLAUDE.md §
 
 ## 11. Style et finitions
 
-- [ ] Refaire le style de `shells/Connexion.vue`, `shells/SalleAttente.vue` et `components/Silhouettes.vue`
+- [ ] Refaire le style de `shells/Connexion.vue`, `shells/SalleAttente.vue` et `components/Silhouettes.vue`. **Décidé (9 décembre)** :
+  - ambiance **agence / mission** : fond bleu nuit, accent **doré** (boutons, titres, places occupées), sobre et pro (public de dirigeants)
+  - salle d'attente : **écran technique** seulement (équipe, en attente / en pause, places, se déconnecter) ; pas de briefing
+  - silhouettes : dessin d'**agent à capuche**, **animation quand une tablette arrive**, nom du rôle gardé sous chacune ; `Silhouettes.vue` sert aussi au back-office, à vérifier là-bas
+  - à voir en le faisant : places occupées toutes dorées, ou garder une couleur par rôle (palette actuelle) avec le doré ailleurs
+  - cible : **tablettes et PC**, la tablette d'abord (gros champs et boutons, tactile, portrait et paysage)
 - [x] Indicateur « en ligne / reconnexion » : point vert / orange à côté de l'identifiant de la tablette, dans la barre des tâches (le rôle se lit dans l'identifiant)
 - [ ] Vérifier l'affichage sur les vraies tablettes (taille, tactile)
-- [ ] Ajouter les vérifications des nouvelles fonctionnalités dans `scripts/check-docker.sh` (CLAUDE.md §7)
+- [ ] Ajouter les vérifications des nouvelles fonctionnalités dans `scripts/check-docker.sh` (CLAUDE.md §7), par exemple : une ops ne reçoit pas le nœud `App` `Mail`
 
 ## Points restant à définir (game design)
 
@@ -158,6 +177,7 @@ Le front ne lit plus aucun fichier de `scenarios/` : l'exception de CLAUDE.md §
 - [ ] Document trouvé dans les poubelles qui aide David dans son procès
 - [ ] Page d'archive des notices : peut-elle sortir sur « archive » / « notice » dans Google, ou seulement sur `V2_Master_Manual` ?
 - [ ] Étape 5 : shell + CVE, ou GTFOBins ?
+- [ ] Carbona : quelles applications pour chaque rôle, à quel moment (Explorateur dès le début, ou après la session de Maël ?), et à quels emplacements
 
 ## Règles à ne jamais oublier (CLAUDE.md)
 
@@ -165,6 +185,7 @@ Le front ne lit plus aucun fichier de `scenarios/` : l'exception de CLAUDE.md §
 - ✗ un texte de jeu, un code ou un mot de passe en dur dans le front
 - ✗ `v-html` sur du texte venant du serveur ou du MJ (seul `enGras` est permis)
 - ✗ étendre `data/scenario.ts` (provisoire, à supprimer)
+- ✗ une icône d'application en dur : chaque icône vient d'un nœud (`App`, `PasswordLock`) de la vue (§3.11)
 - ✓ après chaque `git pull` : `npm run build -w @escape/shared` (ou `npm run dev`)
 - ✓ le serveur sauvegarde les parties (`data/sessions.sqlite`) : pour repartir de zéro, `npm run mj -w @escape/server -- terminer` avant de relancer `npm run dev:demo`
 - ✓ avant chaque push : `git pull --no-rebase`, `npm run check`, `npm run check:docker`, doc à jour

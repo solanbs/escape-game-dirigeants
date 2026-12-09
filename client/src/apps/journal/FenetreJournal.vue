@@ -3,9 +3,11 @@
  * L'application « Journal » : tout ce que le serveur a adressé à cette tablette
  * (annonces du scénario, indices et messages du MJ), du plus récent au plus ancien.
  * Lit state/journal.ts, rempli par network/journal.ts : aucun appel au serveur ici.
+ * Le cadre (titre, ×) est la fenêtre commune du bureau (os/Fenetre.vue).
  */
 import { computed } from 'vue'
 import EntreeJournal from '@/journal/EntreeJournal.vue'
+import Fenetre from '@/os/Fenetre.vue'
 import { journal } from '@/state/journal'
 
 defineEmits<{ fermer: [] }>()
@@ -15,54 +17,25 @@ const entrees = computed(() => [...journal.entrees].reverse())
 </script>
 
 <template>
-  <section class="fenetre-journal" aria-label="Journal">
-    <header class="fenetre-journal__titre">
-      <span>📓 Journal</span>
-      <button type="button" aria-label="Fermer" @click="$emit('fermer')">×</button>
-    </header>
+  <Fenetre class="fenetre-journal" titre="Journal" icone="📓" @fermer="$emit('fermer')">
     <ol v-if="entrees.length" class="fenetre-journal__liste">
       <li v-for="e in entrees" :key="e.id">
         <EntreeJournal :entree="e" />
       </li>
     </ol>
     <p v-else class="fenetre-journal__vide">Rien pour l'instant.</p>
-  </section>
+  </Fenetre>
 </template>
 
 <style scoped>
+/* Au centre : la colonne de droite est prise par les nœuds de la vue (mail, compte à rebours). */
 .fenetre-journal {
-  position: absolute;
-  /* Au centre : la colonne de droite est prise par les nœuds de la vue (mail, compte à rebours). */
   top: 60px;
   left: 50%;
   transform: translateX(-50%);
   width: min(460px, 90vw);
   max-height: calc(100% - 140px);
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  color: #202124;
-  border: 1px solid #9aa0a6;
-  border-radius: 8px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   z-index: 7;
-  overflow: hidden;
-}
-
-.fenetre-journal__titre {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 12px;
-  background: #e8eaed;
-  font-size: 14px;
-}
-
-.fenetre-journal__titre button {
-  border: 0;
-  background: transparent;
-  font-size: 18px;
-  cursor: pointer;
 }
 
 .fenetre-journal__liste {

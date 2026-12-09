@@ -401,3 +401,7 @@
     display: none;
   }
 }
+
+/* Pastille « non lus » du Journal (icône du bureau et barre des tâches). */
+.badge-hote { position: relative; }
+.badge { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; }
