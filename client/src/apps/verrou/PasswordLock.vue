@@ -10,6 +10,7 @@
 import { computed, ref } from 'vue'
 import type { CommandResult, NodeView } from '@escape/shared'
 import { envoyer } from '@/network/commandes'
+import '@/styles/style_password.css'
 
 const props = defineProps<{ node: NodeView }>()
 
@@ -62,75 +63,3 @@ async function valider() {
     </p>
   </form>
 </template>
-
-<style scoped>
-.verrou {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.8rem 1rem;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.95);
-  color: #1f2937;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-}
-
-.verrou--inactif {
-  opacity: 0.55;
-}
-
-.verrou__label {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.verrou__ligne {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.verrou__ligne input {
-  flex: 1;
-  min-width: 0;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font: inherit;
-}
-
-.verrou__ligne button {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  border-radius: 6px;
-  background: #2563eb;
-  color: white;
-  font: inherit;
-  cursor: pointer;
-}
-
-.verrou__ligne button:disabled {
-  background: #94a3b8;
-  cursor: default;
-}
-
-.verrou__resolu {
-  margin: 0;
-  padding: 0.45rem 0;
-  font-weight: 600;
-  color: #15803d;
-}
-
-.verrou__message {
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.verrou__message--ok {
-  color: #15803d;
-}
-
-.verrou__message--ko {
-  color: #b91c1c;
-}
-</style>

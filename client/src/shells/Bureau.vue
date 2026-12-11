@@ -22,6 +22,7 @@ import { donneesApp } from '@/os/applications'
 import Notifications from '@/os/Notifications.vue'
 import Timer from '@/os/Timer.vue'
 import { connexion } from '@/state/connexion'
+import '@/styles/style_bureau.css'
 
 /** Ce qui est affiché : le bureau, ou une application ouverte en plein écran. */
 const ouvert = ref<'bureau' | 'navigateur' | 'courrier'>('bureau')
@@ -110,45 +111,3 @@ watch(
     />
   </div>
 </template>
-
-<style scoped>
-/* Provisoire : la liste des nœuds de la vue, à droite sous « Quitter ». */
-.noeuds {
-  position: fixed;
-  z-index: 20;
-  top: 4.5rem;
-  right: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  width: min(22rem, calc(100% - 2rem));
-  max-height: calc(100% - 9rem);
-  overflow-y: auto;
-}
-
-/* Bouton « Quitter » : en haut à droite, au-dessus du bureau (z-index du bureau : 1 à 10). */
-.quitter {
-  position: fixed;
-  z-index: 20;
-  top: calc(env(safe-area-inset-top, 0px) + 1rem);
-  right: 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.5rem 0.9rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 999px;
-  background: rgba(15, 23, 35, 0.8);
-  color: #ffffff;
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-}
-
-.quitter:hover {
-  background: #c62828;
-  border-color: #c62828;
-}
-</style>

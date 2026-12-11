@@ -17,7 +17,7 @@ depuis les nœuds (chaque icône vient d'un nœud `App` ou `PasswordLock`).
 2. Les applications du scénario dont l'icône est déjà là, grisée : Shell, Cracker, Exfiltration (section 8).
 3. Le courrier et les fichiers de Maël (section 8) : décidés, attendent Lucas pour le moyen.
 4. Ransomware et écran de fin (section 8).
-5. Le style (sections 10 et 11).
+5. Les finitions (section 11) : vrais essais sur les tablettes.
 
 **Le modèle à suivre** pour tout ce qui parle au serveur (CLAUDE.md, front) :
 `network/` (seul à toucher le socket) → `state/` (état réactif, lu par les
@@ -157,16 +157,15 @@ Pour brancher une nouvelle application : son `app` dans `OUVRABLES` (`os/applica
 
 - [x] *(Lucas)* Tableau de bord (`TableauDeBord.vue`) : tout le scénario, forcer une sortie ou une entrée, voir comme un rôle, temps de jeu et comptes à rebours
 - [x] *(Lucas)* Journal et indices (`JournalMJ.vue`) : indice préparé ou écrit à la main, à tous, un rôle ou une tablette ; journal complet
-- [ ] Refaire le style : `shells/BackOffice.vue`, `TableauDeBord.vue`, `JournalMJ.vue` (style brut, fonctionnel)
+- [x] Refaire le style : `shells/BackOffice.vue`, `TableauDeBord.vue`, `JournalMJ.vue` : thème agence / mission (`styles/theme_agence.css`), bloc `<style>` seulement (fichiers de Lucas : template et script inchangés) ; la partie ouverte sur deux colonnes (code et infos | places)
 
 ## 11. Style et finitions
 
-- [ ] Refaire le style de `shells/Connexion.vue`, `shells/SalleAttente.vue` et `components/Silhouettes.vue`. **Décidé (9 décembre)** :
-  - ambiance **agence / mission** : fond bleu nuit, accent **doré** (boutons, titres, places occupées), sobre et pro (public de dirigeants)
-  - salle d'attente : **écran technique** seulement (équipe, en attente / en pause, places, se déconnecter) ; pas de briefing
-  - silhouettes : dessin d'**agent à capuche**, **animation quand une tablette arrive**, nom du rôle gardé sous chacune ; `Silhouettes.vue` sert aussi au back-office, à vérifier là-bas
-  - à voir en le faisant : places occupées toutes dorées, ou garder une couleur par rôle (palette actuelle) avec le doré ailleurs
-  - cible : **tablettes et PC**, la tablette d'abord (gros champs et boutons, tactile, portrait et paysage)
+- [x] Refaire le style de `shells/Connexion.vue`, `shells/SalleAttente.vue` et `components/Silhouettes.vue` (décidé le 9 décembre) :
+  - thème **agence / mission** : bleu nuit, accent **doré**, variables communes dans `styles/theme_agence.css` (importé dans `main.ts`)
+  - salle d'attente : écran technique (équipe, en attente / en pause avec un point qui « respire », places, se déconnecter)
+  - silhouettes : **agent à capuche**, éteinte si libre, **dorée avec une animation** quand une tablette arrive, nom du rôle dessous ; plus de couleur par rôle (tout en doré)
+  - champs et boutons larges pour le doigt ; vérifié en paysage (1180×820) et en portrait (820×1180)
 - [x] Indicateur « en ligne / reconnexion » : point vert / orange à côté de l'identifiant de la tablette, dans la barre des tâches (le rôle se lit dans l'identifiant)
 - [ ] Vérifier l'affichage sur les vraies tablettes (taille, tactile)
 - [ ] Ajouter les vérifications des nouvelles fonctionnalités dans `scripts/check-docker.sh` (CLAUDE.md §7), par exemple : une ops ne reçoit pas le nœud `App` `Mail`

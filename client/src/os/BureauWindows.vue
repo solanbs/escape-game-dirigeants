@@ -252,25 +252,3 @@ function ouvrirApp(app: string) {
     />
   </main>
 </template>
-
-<style scoped>
-/* Place et taille des fenêtres (le cadre est dans os/Fenetre.vue). */
-.explorer { top: 60px; left: 140px; width: min(820px, 80vw); height: 480px; z-index: 5; }
-.explorer__body { display: grid; grid-template-columns: 170px 1fr 1fr; flex: 1; min-height: 0; }
-.explorer__nav { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid #e0e0e0; }
-.explorer__nav button { text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
-.explorer__nav button.active, .explorer__nav button:hover { background: #d3e3fd; }
-.explorer__files { display: flex; flex-direction: column; padding: 8px; border-right: 1px solid #e0e0e0; overflow: auto; }
-.explorer__file { display: flex; gap: 8px; padding: 6px 8px; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: 4px; }
-.explorer__file:hover { background: #f1f3f4; }
-.explorer__viewer { padding: 12px 16px; overflow: auto; }
-.explorer__viewer pre { white-space: pre-wrap; font-family: Consolas, monospace; font-size: 13px; line-height: 1.5; }
-.fenetre-verrou { top: 120px; left: 50%; transform: translateX(-50%); width: min(420px, 90vw); z-index: 6; }
-.fenetre-verrou__corps { padding: 16px; }
-/* Le PasswordLock est déjà dans une fenêtre : pas de carte dans la carte. */
-.fenetre-verrou__corps :deep(.verrou) { padding: 0; box-shadow: none; background: transparent; }
-/* Le libellé est déjà dans le titre de la fenêtre : masqué à l'œil, gardé pour les lecteurs d'écran. */
-.fenetre-verrou__corps :deep(.verrou__label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Application que le front ne sait pas encore ouvrir (menu Démarrer) : grisée. */
-.start-menu__app:disabled { opacity: 0.5; cursor: default; }
-</style>

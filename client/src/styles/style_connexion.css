@@ -1,0 +1,140 @@
+/* Thème agence / mission : variables dans styles/theme_agence.css */
+.connexion {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1.25rem;
+  background: var(--ag-fond);
+  color: var(--ag-texte);
+  font-family: var(--ag-police);
+}
+
+.connexion__carte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: 100%;
+  max-width: 420px;
+  padding: 2.25rem 2rem 2rem;
+  border: 1px solid var(--ag-bord);
+  border-top: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon);
+  background: linear-gradient(180deg, var(--ag-carte-2) 0%, var(--ag-carte) 100%);
+  box-shadow: var(--ag-ombre);
+}
+
+.connexion__surtitre {
+  margin: 0;
+  color: var(--ag-or);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.connexion__titre {
+  margin: 0;
+  font-family: var(--ag-police-titre);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.connexion__aide {
+  margin: 0 0 0.9rem;
+  color: var(--ag-texte-doux);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.connexion__label {
+  margin-top: 0.35rem;
+  color: var(--ag-texte-doux);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Champs larges : pensés pour le doigt (tablettes) */
+.connexion__champ {
+  min-height: 3rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-champ);
+  color: var(--ag-texte);
+  font: inherit;
+  font-size: 1.1rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.connexion__champ::placeholder {
+  color: rgba(154, 168, 191, 0.45);
+}
+
+.connexion__champ--code {
+  color: var(--ag-or-clair);
+  font-family: var(--ag-police-code);
+  font-size: 1.8rem;
+  letter-spacing: 0.45em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.connexion__champ:focus {
+  border-color: var(--ag-or);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ag-or-voile);
+}
+
+.connexion__champ:disabled {
+  opacity: 0.6;
+}
+
+.connexion__erreur {
+  margin: 0.2rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--ag-danger);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-danger-voile);
+  color: #ffb4b6;
+  font-size: 0.95rem;
+}
+
+.connexion__bouton {
+  min-height: 3.1rem;
+  margin-top: 0.9rem;
+  padding: 0.75rem;
+  border: none;
+  border-radius: var(--ag-rayon-petit);
+  background: linear-gradient(180deg, var(--ag-or-clair) 0%, var(--ag-or) 100%);
+  color: var(--ag-texte-sur-or);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: filter 0.2s ease, transform 0.1s ease;
+}
+
+.connexion__bouton:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.connexion__bouton:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.connexion__bouton:focus-visible {
+  outline: 2px solid var(--ag-or-clair);
+  outline-offset: 3px;
+}
+
+.connexion__bouton:disabled {
+  background: var(--ag-carte-2);
+  color: var(--ag-texte-doux);
+  cursor: wait;
+}

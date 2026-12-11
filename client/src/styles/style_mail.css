@@ -1,0 +1,26 @@
+.mail-app {
+  display: grid;
+  grid-template-columns: 200px 300px 1fr;
+  height: calc(100% - 80px);
+  background: #fff;
+  color: #202124;
+  font-family: Arial, sans-serif;
+}
+.mail-app__side { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-right: 1px solid #e0e0e0; }
+.mail-app__side button { text-align: left; padding: 8px 10px; border: 0; border-radius: 16px; background: transparent; cursor: pointer; }
+.mail-app__side button.active { background: #d3e3fd; font-weight: 600; }
+.mail-app__new { background: #c2e7ff !important; font-weight: 600; margin-bottom: 8px; }
+.mail-app__account { margin-top: auto; font-size: 12px; color: #5f6368; }
+.mail-app__list { border-right: 1px solid #e0e0e0; overflow: auto; }
+.mail-app__row { display: flex; flex-direction: column; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid #eee; background: #fff; text-align: left; cursor: pointer; gap: 2px; }
+.mail-app__row.active, .mail-app__row:hover { background: #f2f6fc; }
+.mail-app__row small { color: #5f6368; }
+.mail-app__reader { padding: 16px 24px; overflow: auto; }
+.mail-app__message pre { white-space: pre-wrap; font-family: inherit; line-height: 1.5; }
+.mail-app__compose { display: flex; flex-direction: column; gap: 10px; }
+.mail-app__compose label { display: flex; gap: 8px; align-items: center; }
+.mail-app__compose input, .mail-app__compose select { flex: 1; padding: 6px; }
+.mail-app__compose textarea { padding: 8px; font-family: inherit; }
+.mail-app__compose button { align-self: flex-start; padding: 8px 20px; border: 0; border-radius: 16px; background: #0b57d0; color: #fff; cursor: pointer; }
+.mail-app__empty { padding: 12px; color: #5f6368; }
+.mail-app__error { color: #b3261e; }

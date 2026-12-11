@@ -1,0 +1,244 @@
+/* Thème agence / mission : variables dans styles/theme_agence.css */
+.bo {
+  min-height: 100vh;
+  padding: 1.5rem 1rem 3rem;
+  background: var(--ag-fond);
+  color: var(--ag-texte);
+  font-family: var(--ag-police);
+}
+
+.bo h1 {
+  margin: 0;
+  font-family: var(--ag-police-titre);
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.bo h1::before {
+  content: '◆ ';
+  color: var(--ag-or);
+  font-size: 0.8em;
+}
+
+.bo :deep(h2) {
+  margin: 0 0 0.25rem;
+  color: var(--ag-or-clair);
+  font-family: var(--ag-police-titre);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.bo__entete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  max-width: 1100px;
+  margin: 0 auto 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--ag-bord);
+}
+
+/* Les cartes */
+.bo__carte {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.75rem;
+  border: 1px solid var(--ag-bord);
+  border-top: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon);
+  background: linear-gradient(180deg, var(--ag-carte-2) 0%, var(--ag-carte) 100%);
+  box-shadow: var(--ag-ombre);
+}
+
+.bo__connexion {
+  margin-top: 12vh;
+}
+
+/* La partie ouverte : code et infos à gauche, places à droite */
+section.bo__carte {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem 2rem;
+  align-items: start;
+  max-width: 1100px;
+}
+
+section.bo__carte > * {
+  grid-column: 1;
+}
+
+section.bo__carte > .silhouettes {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+  padding: 1.25rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon);
+  background: rgba(10, 18, 34, 0.45);
+}
+
+@media (max-width: 760px) {
+  section.bo__carte { grid-template-columns: minmax(0, 1fr); }
+  section.bo__carte > .silhouettes { grid-column: 1; grid-row: auto; }
+}
+
+.bo__aide {
+  margin: 0 0 0.5rem;
+  color: var(--ag-texte-doux);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.bo__aide code {
+  background: var(--ag-champ);
+  color: var(--ag-or-clair);
+}
+
+.bo label,
+.bo__etiquette {
+  color: var(--ag-texte-doux);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.bo input,
+.bo select {
+  min-height: 2.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-champ);
+  color: var(--ag-texte);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.bo input:focus,
+.bo select:focus {
+  border-color: var(--ag-or);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ag-or-voile);
+}
+
+/* Boutons : doré (principal), contour (secondaire), rouge (danger) */
+.bo button {
+  min-height: 2.75rem;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--ag-rayon-petit);
+  background: linear-gradient(180deg, var(--ag-or-clair) 0%, var(--ag-or) 100%);
+  color: var(--ag-texte-sur-or);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.2s ease, background 0.2s ease;
+}
+
+.bo button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.bo button:focus-visible {
+  outline: 2px solid var(--ag-or-clair);
+  outline-offset: 2px;
+}
+
+.bo button:disabled {
+  background: var(--ag-carte-2);
+  color: var(--ag-texte-doux);
+  cursor: not-allowed;
+}
+
+.bo .bo__secondaire {
+  border-color: var(--ag-bord);
+  background: transparent;
+  color: var(--ag-or-clair);
+}
+
+.bo .bo__secondaire:hover {
+  background: var(--ag-or-voile);
+}
+
+.bo .bo__danger {
+  border-color: rgba(229, 72, 77, 0.5);
+  background: var(--ag-danger-voile);
+  color: #ffb4b6;
+}
+
+.bo .bo__danger:hover {
+  background: var(--ag-danger);
+  color: #fff;
+}
+
+.bo__message {
+  max-width: 1100px;
+  margin: 0 auto 1rem;
+  padding: 0.7rem 1rem;
+  border-left: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-or-voile);
+}
+
+.bo__erreur {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--ag-danger);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-danger-voile);
+  color: #ffb4b6;
+}
+
+.bo__etiquette {
+  margin: 0;
+}
+
+.bo__code {
+  margin: 0;
+  color: var(--ag-or-clair);
+  font-family: var(--ag-police-code);
+  font-size: 4rem;
+  font-weight: 700;
+  letter-spacing: 0.25em;
+  line-height: 1.1;
+  text-shadow: 0 0 24px rgba(212, 175, 55, 0.35);
+}
+
+.bo__infos {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.45rem 1.25rem;
+  margin: 0.5rem 0;
+}
+
+.bo__infos dt {
+  color: var(--ag-texte-doux);
+}
+
+.bo__infos dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.bo__invalides {
+  margin-top: 0.5rem;
+  color: #ffb4b6;
+  font-size: 0.85rem;
+}
+
+.bo__invalides summary {
+  cursor: pointer;
+}

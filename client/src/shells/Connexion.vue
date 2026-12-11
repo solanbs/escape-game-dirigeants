@@ -12,6 +12,7 @@
 import { ref } from 'vue'
 import { seConnecter } from '@/network/connexion'
 import { connexion } from '@/state/connexion'
+import '@/styles/style_connexion.css'
 
 const code = ref('')
 const motDePasse = ref('')
@@ -24,6 +25,7 @@ function envoyer() {
 <template>
   <main class="connexion">
     <form class="connexion__carte" @submit.prevent="envoyer">
+      <p class="connexion__surtitre"><span aria-hidden="true">◆</span> Accès sécurisé</p>
       <h1 class="connexion__titre">Connexion du poste</h1>
       <p class="connexion__aide">Saisissez le code de la partie et le mot de passe donnés par le maître du jeu.</p>
 
@@ -60,88 +62,3 @@ function envoyer() {
     </form>
   </main>
 </template>
-
-<style scoped>
-.connexion {
-  display: grid;
-  place-items: center;
-  min-height: 100vh;
-  padding: 1rem;
-  background: #0f172a;
-  font-family: system-ui, sans-serif;
-}
-
-.connexion__carte {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  width: 100%;
-  max-width: 360px;
-  padding: 2rem;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #1e293b;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 30%);
-}
-
-.connexion__titre {
-  margin: 0;
-  font-size: 1.4rem;
-}
-
-.connexion__aide {
-  margin: 0 0 0.6rem;
-  color: #64748b;
-  font-size: 0.9rem;
-}
-
-.connexion__label {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.connexion__champ {
-  padding: 0.65rem 0.8rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 1rem;
-}
-
-.connexion__champ--code {
-  font-family: ui-monospace, monospace;
-  font-size: 1.4rem;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
-
-.connexion__champ:focus {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
-}
-
-.connexion__erreur {
-  margin: 0;
-  padding: 0.5rem 0.7rem;
-  border-radius: 6px;
-  background: #fee2e2;
-  color: #991b1b;
-  font-size: 0.9rem;
-}
-
-.connexion__bouton {
-  margin-top: 0.4rem;
-  padding: 0.7rem;
-  border: none;
-  border-radius: 6px;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.connexion__bouton:disabled {
-  background: #94a3b8;
-  cursor: wait;
-}
-</style>

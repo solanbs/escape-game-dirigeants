@@ -11,6 +11,7 @@
 import { computed } from 'vue'
 import type { NodeView } from '@escape/shared'
 import { donneesApp, estOuvrable, ICONES } from '@/os/applications'
+import '@/styles/style_application.css'
 
 const props = defineProps<{ node: NodeView }>()
 const emit = defineEmits<{ ouvrir: [app: string] }>()
@@ -32,11 +33,3 @@ const disponible = computed(() => estOuvrable(data.value.app))
     <span class="desktop-icon__text">{{ data.title }}</span>
   </button>
 </template>
-
-<style scoped>
-/* L'apparence vient de .desktop-icon (style_windows.css) ; seulement l'état grisé ici. */
-.desktop-icon:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-</style>

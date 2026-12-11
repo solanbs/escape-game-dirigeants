@@ -1,0 +1,49 @@
+/*
+ * Thème « agence / mission » : écran de connexion, salle d'attente, silhouettes
+ * et back-office du MJ. Bleu nuit, accent doré, sobre (public de dirigeants).
+ * Les composants lisent ces variables dans leur <style scoped>.
+ * Le bureau Windows et les pages du faux navigateur ont leurs propres styles.
+ */
+:root {
+  /* Fonds */
+  --ag-nuit: #0a1222;
+  --ag-nuit-2: #111d33;
+  --ag-carte: #15233d;
+  --ag-carte-2: #1b2b49;
+  --ag-champ: #0d1729;
+
+  /* Accent doré */
+  --ag-or: #d4af37;
+  --ag-or-clair: #ecd27a;
+  --ag-or-fonce: #a8862a;
+  --ag-or-voile: rgba(212, 175, 55, 0.14);
+  --ag-bord: rgba(212, 175, 55, 0.28);
+  --ag-trait: rgba(148, 163, 184, 0.16);
+
+  /* Texte */
+  --ag-texte: #e8edf5;
+  --ag-texte-doux: #9aa8bf;
+  --ag-texte-sur-or: #0a1222;
+
+  /* États */
+  --ag-ok: #3fb68b;
+  --ag-ok-voile: rgba(63, 182, 139, 0.16);
+  --ag-danger: #e5484d;
+  --ag-danger-voile: rgba(229, 72, 77, 0.16);
+  --ag-attention: #f0a830;
+
+  /* Formes */
+  --ag-rayon: 10px;
+  --ag-rayon-petit: 6px;
+  --ag-ombre: 0 18px 50px rgba(0, 0, 0, 0.45);
+  --ag-police: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --ag-police-titre: Georgia, 'Times New Roman', serif;
+  --ag-police-code: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Fond commun des écrans : bleu nuit, halo doré discret, fine grille */
+  --ag-fond:
+    radial-gradient(ellipse at 50% -10%, rgba(212, 175, 55, 0.12) 0%, transparent 55%),
+    linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(180deg, var(--ag-nuit-2) 0%, var(--ag-nuit) 100%);
+}
