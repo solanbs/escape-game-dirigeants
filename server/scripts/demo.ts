@@ -22,7 +22,7 @@ const log = pino(
 const outputs: Outputs = {
   sessionChanged: () => {},
   pushViews: () => {},
-  pagesChanged: () => {},
+  readsChanged: () => {},
   // Le journal : on affiche seulement ce qui est adressé aux joueurs.
   journal: (e) => {
     if (!e.pour) return

@@ -156,7 +156,7 @@ Les `url` des résultats doivent correspondre aux `url` des pages : sinon, ou si
 
 Un pluriel en -s ou -x est reconnu (`offre` trouve « offres ») ; pour le reste (conjugaisons, fautes de frappe), utilisez une expression régulière.
 
-Le moteur tourne sur le serveur (étape 9 de plan-back.md, faite) : la tablette envoie la saisie (`search`) et reçoit seulement les résultats. Le faux Google du front passe par `network/recherche.ts` : les mots-clés ne quittent jamais le serveur.
+Le moteur tourne sur le serveur (étape 9 de plan-back.md, faite) : la tablette envoie la saisie (lecture `search` du navigateur, architecture.md section 9) et reçoit seulement les résultats. Le faux Google du front passe par `network/recherche.ts` : les mots-clés ne quittent jamais le serveur.
 
 ## Ce qui n'est pas dans les pages
 

@@ -110,12 +110,12 @@ ok "tablette connectée avec un mot de passe de rôle"
 contains "$(tablet "mauvais-mot-de-passe-check")" "refusée" || fail "un mauvais mot de passe n'est pas refusé"
 ok "mauvais mot de passe refusé"
 
-# 9. Une tablette ops reçoit une page publique ; la page réservée au master lui est « introuvable »
-#    (pages de scenarios/demo/pages/)
+# 9. Une tablette ops reçoit une page publique ; la page réservée au master lui est « introuvable ».
+#    Le navigateur est une application comme les autres : cmd browser.open (pages de scenarios/demo/pages/)
 tablet_page() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts "$1" --code "$CODE" --page "$2" 2>&1 || true; }
 contains "$(tablet_page "$PASSWORD" "linkedin.com/in/david-ecnasiol")" "page reçue" || fail "une tablette ops ne reçoit pas la page publique"
 contains "$(tablet_page "$PASSWORD" "intranet.carbona-racing.fr/notes/acces-bureaux")" "introuvable" || fail "une tablette ops reçoit une page réservée au master"
-ok "pages servies selon le rôle (page:watch)"
+ok "pages servies selon le rôle (cmd browser.open, comme toute application)"
 
 # 9 bis. Les images des pages : la page donne l'adresse de la photo (assets/ du scénario),
 #        le serveur la sert ; un chemin qui sort de assets/ (vers les YAML) ne sert rien.
@@ -132,7 +132,7 @@ done
 ok "images des pages servies depuis assets/ (/medias), YAML inaccessibles"
 
 # 10. Une page change en direct : l'ops regarde le LinkedIn de David, le master
-#    envoie le mail, et l'ops reçoit page:update avec le nouveau post.
+#    envoie le mail, et l'ops reçoit app:update avec le nouveau post.
 ops_log=$(mktemp)
 SERVER_URL="$URL" timeout 25 npx tsx server/scripts/tablette.ts "$PASSWORD" --code "$CODE" --page "linkedin.com/in/david-ecnasiol" >"$ops_log" 2>&1 &
 ops_pid=$!
@@ -145,7 +145,7 @@ kill "$ops_pid" 2>/dev/null || true
 { grep -q "mise à jour de la page" "$ops_log" && grep -q "anciens-salaries" "$ops_log"; } \
   || fail "la page de l'ops ne s'est pas mise à jour après le mail du master"
 rm -f "$ops_log"
-ok "page mise à jour en direct (cmd du master → page:update chez l'ops)"
+ok "page mise à jour en direct (cmd du master → app:update chez l'ops)"
 
 # 11. Les vues poussées par le serveur : le master reçoit sa vue à la connexion,
 #     puis, quand le MJ force une étape (aucune action du joueur), sa nouvelle vue.
@@ -200,7 +200,7 @@ tablet_search() { SERVER_URL="$URL" timeout 8 npx tsx server/scripts/tablette.ts
 contains "$(tablet_search "le LinkedIn de David Ecnasiol")" "1 résultat\(s\)" || fail "le faux Google ne trouve pas le LinkedIn de David"
 contains "$(tablet_search "carbona badge")" "0 résultat\(s\)" || fail "le faux Google montre à une ops une page réservée au master"
 contains "$(tablet_search "Super Secure")" "supersecure-alarmes.fr/archives/notices" || fail "le faux Google ne montre pas la page débloquée par l'alarme"
-ok "faux Google côté serveur (search) : saisie libre, résultats filtrés par rôle et par avancement"
+ok "faux Google côté serveur (cmd browser.search) : saisie libre, résultats filtrés par rôle et par avancement"
 
 # 15. Le serveur redémarre en pleine partie (SQLite) : la partie reprend avec son code et
 #     son avancement, et une tablette revient avec son jeton, sans mot de passe.

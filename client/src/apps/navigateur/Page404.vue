@@ -2,7 +2,7 @@
 /*
  * Le faux navigateur quand la page demandée n'est pas affichable :
  * chargement en cours, page introuvable (le serveur a répondu ok: false),
- * ou page disparue (page:update avec page: null). Lit state/pages.ts.
+ * ou page disparue (app:update avec ok: false). Lit state/pages.ts.
  */
 import '@/styles/style_google.css'
 import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'

@@ -90,7 +90,7 @@ const session = new SessionManager({
       connections?.pushViews()
       backoffice?.refresh()
     },
-    pagesChanged: () => connections?.pagesChanged(),
+    readsChanged: () => connections?.readsChanged(),
     // Chaque entrée de journal : aux tablettes concernées, et toujours au MJ.
     journal: (entry) => {
       connections?.journal(entry)

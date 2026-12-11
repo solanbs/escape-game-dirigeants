@@ -81,16 +81,38 @@ export type Welcome = {
 // Commandes (client → serveur)
 // ---------------------------------------------------------------------------
 
-/** Une commande vise toujours « l'entrée X du nœud Y ». */
+/**
+ * Une commande vise toujours « l'entrée X du nœud Y ». C'est le SEUL message
+ * qu'une application envoie au serveur, quelle qu'elle soit (navigateur,
+ * champ de saisie, courrier, shell…). Deux sortes d'entrées :
+ *   - une action change la partie (`submit`, `send`…) et peut la faire avancer ;
+ *   - une lecture demande quelque chose sans rien changer (le navigateur :
+ *     `open` une page, `search` dans le faux Google). La tablette suit ensuite
+ *     sa dernière lecture de chaque entrée : si la réponse change, `app:update`.
+ */
 export type Command = {
   node: string
   input: string
   payload?: unknown
 }
 
+/** Réponse à une commande. `data` : ce que la tablette a demandé (une page, des résultats…). */
 export type CommandResult = {
   ok: boolean
   message?: string
+  data?: unknown
+}
+
+/**
+ * `app:update` : la réponse à une lecture suivie par la tablette a changé
+ * (une partie de page apparaît, une page disparaît, un résultat de recherche
+ * se débloque…). `payload` : celui de la lecture, pour savoir laquelle.
+ */
+export type AppUpdate = {
+  node: string
+  input: string
+  payload?: unknown
+  result: CommandResult
 }
 
 // ---------------------------------------------------------------------------
@@ -115,24 +137,17 @@ export type PageView = {
   data: unknown
 }
 
-/** `page:watch` : la tablette demande une page par son url. */
-export type PageWatchRequest = { url: string }
+// --- Le navigateur (nœud App, app: Browser) : ses deux lectures -------------
 
-/** Réponse directe à `page:watch`. `ok: false` = page introuvable (jamais « interdite »). */
-export type PageWatchResult = { ok: true; page: PageView } | { ok: false }
+/** `open` : une page par son url. Réponse : `data` = PageView ; `ok: false` = introuvable (jamais « interdite »). */
+export type DemandePage = { url: string }
 
-/** `search` : une saisie dans le faux Google. Réponse : `RechercheResult`. */
+/** `search` : une saisie dans le faux Google. Réponse : `data` = RechercheResult. */
 export type Recherche = { query: string }
-/** Un résultat du faux Google ; `url` est celle d'une page à ouvrir avec page:watch. */
+/** Un résultat du faux Google ; `url` est celle d'une page à ouvrir avec `open`. */
 export type ResultatRecherche = { url: string; title: string; snippet: string }
 /** Les résultats (vide = « Aucun résultat »). Les mots-clés ne quittent jamais le serveur. */
 export type RechercheResult = { results: ResultatRecherche[] }
-
-/**
- * `page:update` : une page regardée par la tablette a changé (une partie est
- * apparue ou a disparu). `page: null` = elle n'est plus visible pour cette tablette.
- */
-export type PageUpdate = { url: string; page: PageView | null }
 
 /**
  * `view` : tout ce qu'une tablette voit de la partie, déjà filtré pour son rôle.

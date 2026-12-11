@@ -208,10 +208,10 @@ describe('pages et sorties déclenchées', () => {
     const ids = () => (game.page('ops', 'linkedin.com/in/david-ecnasiol')!.data as { activite: { id: string }[] }).activite.map((p) => p.id)
     assert.ok(!ids().includes('anciens-salaries'))
 
-    const avant = calls.pagesChanged
+    const avant = calls.readsChanged
     game.dispatch({ node: 'mailDavid', input: 'send', from: master })
     assert.ok(ids().includes('anciens-salaries'))
-    assert.ok(calls.pagesChanged > avant)
+    assert.ok(calls.readsChanged > avant)
   })
 
   it('après la fin de la partie, plus aucune page', () => {

@@ -208,7 +208,7 @@ describe('journal sur les tablettes et dans le back-office', () => {
       outputs: {
         sessionChanged: () => connections?.sessionChanged(),
         pushViews: () => connections?.pushViews(),
-        pagesChanged() {},
+        readsChanged() {},
         journal: (entry) => {
           connections?.journal(entry)
           backoffice?.journal(entry)
