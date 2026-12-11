@@ -29,25 +29,27 @@ Les firmwares ne parlent directement ni au serveur du jeu, ni à Socket.IO. Ils 
 
 ## 3. Projet de firmware
 
-Emplacement proposé : `iot-firmware/`, séparé du processus Node.js `iot-gateway/`.
+Emplacement : `iot-firmware/`, séparé du processus Node.js `iot-gateway/`.
+
+Les cartes reçues sont des **ESP32-C3 Super Mini**, avec une puce ESP32-C3FN4. Le projet utilise le framework Arduino sous PlatformIO ; la cible `esp32-c3-devkitm-1` sert de profil de compilation provisoire pour cette famille. Le schéma de la carte indique que GPIO8 pilote la LED intégrée et GPIO9 est reliée au bouton BOOT. GPIO2, GPIO8 et GPIO9 sont à éviter pour des signaux externes critiques au démarrage.
 
 Un projet PlatformIO contient deux environnements de compilation :
 
 - `keypad` : firmware du clavier ;
 - `door` : firmware du capteur de porte.
 
-Une petite couche commune peut fournir la lecture de configuration, la connexion Wi-Fi, le provisionnement et l’envoi HTTP. Les entrées et comportements spécifiques restent séparés. Les broches et les dépendances matérielles ne seront fixées qu’après identification des cartes et composants exacts.
+La couche `common/` gère la configuration, le portail, le Wi-Fi et le transport HTTP générique (`postEvent(deviceId, json)`) ; elle ne connaît pas les types d’événements des appareils. `keypad/` construit l’événement `{ type: "code", code }`, et `door/` construit `{ type: "door", state }`. Les entrées et comportements matériels restent séparés et seront ajoutés dans ces modules.
 
 ```text
 iot-firmware/
   platformio.ini
   src/
-    common/       configuration, provisionnement, Wi-Fi et HTTP
-    keypad/       lecture et traitement local du clavier
-    door/         lecture et filtrage du contact de porte
+    common/       configuration, provisionnement, Wi-Fi, transport HTTP générique
+    keypad/       clavier et construction de l'événement `code`
+    door/         capteur et construction de l'événement `door`
 ```
 
-Les secrets et paramètres propres à l’installation ne sont pas committés dans le dépôt. La configuration enregistrée sur chaque appareil est conservée dans la mémoire non volatile de l’ESP32 (NVS/Preferences).
+Les secrets propres à l’installation ne sont pas committés dans le dépôt. Les mots de passe WPA2 des portails initiaux sont définis séparément dans le `.env` local (`ESP32_KEYPAD_SETUP_PASSWORD` et `ESP32_DOOR_SETUP_PASSWORD`) et incorporés au binaire au build via un en-tête généré sous `.pio/`. Le script de build ne les affiche pas. Sans mot de passe configuré, le projet compile, mais le firmware n’ouvre pas de point d’accès non protégé. Les autres paramètres (Wi-Fi du jeu, adresse et port du gateway, jeton du bus) sont saisis dans le portail et conservés dans la mémoire non volatile de l’ESP32 (NVS/Preferences).
 
 ## 4. Configuration après installation
 
@@ -57,7 +59,7 @@ Les deux appareils suivent le même parcours de configuration :
 2. Un téléphone s’y connecte et accède à une petite page locale, de préférence via un portail captif ; l’adresse locale du portail reste accessible directement si la redirection automatique ne fonctionne pas.
 3. La page permet de renseigner le SSID et le mot de passe Wi-Fi, l’adresse IP ou le nom du gateway, son port HTTP et le jeton du bus des appareils.
 4. L’ESP32 vérifie les paramètres autant que possible, les enregistre en NVS et rejoint le Wi-Fi du jeu.
-5. Pour changer les paramètres, une action physique réactive le mode configuration. La méthode exacte (bouton dédié, séquence au démarrage ou autre) dépendra de la carte et du câblage retenus.
+5. Pour changer les paramètres, maintenir le bouton BOOT de la C3 Super Mini (GPIO9) environ trois secondes pendant que le firmware tourne réactive le portail. Ne pas maintenir ce bouton lors d'une remise sous tension : GPIO9 participe au mode de démarrage de l'ESP32-C3.
 
 Le mode de configuration est temporaire ; le serveur HTTP du portail n’est pas exposé en fonctionnement normal. Le point d’accès de configuration doit être protégé par un mot de passe propre à l’appareil, et ne pas utiliser de mot de passe par défaut commun. En cas d’échec de connexion au Wi-Fi, l’appareil signale l’erreur et continue ses tentatives ; il ne doit pas ouvrir silencieusement un point d’accès de configuration accessible à tous.
 
@@ -119,13 +121,18 @@ Pour le bandeau 12 V RGB non adressable prévu, la configuration visée est une 
 
 Le gateway pilote WLED par son API HTTP locale (`POST /json/state`) et associe les scènes du moteur à des presets WLED. L’adresse IP du contrôleur et les numéros de presets sont configurés côté gateway. WLED reste séparé des deux firmwares décrits ici.
 
-## 8. Plan de réalisation
+## 8. État et prochaines étapes
 
-1. Identifier le modèle de carte ESP32 et le type exact de clavier ; confirmer le câblage et les broches.
-2. Créer le projet PlatformIO et son environnement `keypad`, avec la couche commune minimale de configuration, portail, Wi-Fi et HTTP.
-3. Implémenter la lecture du clavier et l’envoi conforme au contrat `keypad-main`.
-4. Vérifier la compilation, le provisionnement, la réception par le gateway, les erreurs réseau et la reconnexion sur le matériel.
-5. Ajouter l’environnement `door`, la lecture du contact, l’antirebond et l’envoi de l’état stable.
-6. Tester la porte après redémarrage, changement d’état et coupure/rétablissement réseau.
+- **Carte** : le schéma identifie une ESP32-C3 Super Mini. GPIO8 pilote la LED bleue intégrée ; GPIO9 est reliée au bouton BOOT.
+- **Socle commun** : créé dans `iot-firmware/` avec deux environnements PlatformIO, portail de configuration, stockage NVS, reconnexion Wi-Fi et client HTTP pour les deux types d’événements. Les deux environnements compilent.
+- **Secrets du portail** : renseigner deux mots de passe distincts dans le `.env` local (`ESP32_KEYPAD_SETUP_PASSWORD`, `ESP32_DOOR_SETUP_PASSWORD`) avant tout provisionnement. Ils sont chargés au build et ne sont pas inclus dans le dépôt. Le portail reste désactivé si le mot de passe de l’environnement compilé manque.
+- **Pas encore testé sur carte** : le portail, le Wi-Fi et les requêtes HTTP doivent encore être vérifiés physiquement avec le gateway.
 
-Les détails de matériel (modèle de clavier, carte ESP32, type de contact, éventuels afficheur/LED/buzzer), le choix des broches et la méthode physique de retour au mode configuration restent à confirmer avant l’implémentation correspondante.
+Prochaines étapes :
+
+1. Identifier le modèle et le brochage du clavier, puis implémenter sa lecture et l’envoi conforme au contrat `keypad-main`.
+2. Tester le clavier de bout en bout : provisionnement, gateway, serveur, puis coupures et reconnexions réseau.
+3. Identifier le contact de porte et son câblage, puis ajouter sa lecture, l’antirebond et l’envoi de l’état stable dans l’environnement `door`.
+4. Tester la porte après démarrage, changement d’état et coupure/rétablissement réseau.
+
+Le modèle du clavier, le type de contact et les éventuels afficheur/LED/buzzer restent à confirmer avant l’implémentation des entrées matérielles.

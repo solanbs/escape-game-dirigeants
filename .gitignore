@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+iot-firmware/.pio/
 
 # Données locales (le dossier existe, son contenu non)
 data/*
