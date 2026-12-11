@@ -68,13 +68,16 @@ Le front ne connaît aucun rôle (CLAUDE.md §3.4) : il connaît des **écrans**
 
 Le serveur sait déjà servir les pages selon le rôle et les mettre à jour en
 direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
-`PageView`, `PageWatchResult`, `PageUpdate`.
+`PageView`, `DemandePage`, `AppUpdate`. **Depuis le protocole unique** (architecture.md
+§9), le navigateur parle comme toutes les applications : `cmd` sur ses lectures
+`open` et `search`, puis `app:update` (fait par Lucas dans `network/pages.ts` et
+`network/recherche.ts` ; les composants n'ont pas changé).
 
 - [x] `state/pages.ts` : la page affichée (`PageView`), et son état (chargement, introuvable)
 - [x] `network/pages.ts` :
-  - [x] `ouvrirPage(url)` → `emit('page:watch', { url }, ack)` ; `ok: true` → la page va dans l'état, `ok: false` → introuvable
-  - [x] `fermerPage(url)` → `emit('page:unwatch', { url })`
-  - [x] écouter `page:update` : nouvelle `page` → remplace l'ancienne ; `page: null` → fermer la page
+  - [x] `ouvrirPage(url)` → `cmd { node: <navigateur>, input: 'open', payload: { url } }` ; `ok: true` → `data` (la page) va dans l'état, `ok: false` → introuvable
+  - [x] `fermerPage()` → rien à envoyer (les mises à jour d'une page fermée sont ignorées)
+  - [x] écouter `app:update` (`input: 'open'`, même `url`) : `ok: true` → la nouvelle page remplace l'ancienne ; `ok: false` → disparue
 - [x] Les enveloppes `Page*.vue` reçoivent la `PageView` au lieu de `siteId` (`pageAvecTemplate` disparaît) ; les templates ne changent pas
 - [x] `apps/navigateur/Navigateur.vue` choisit l'enveloppe d'après `page.template`, lu dans `state/pages`
 - [x] Page introuvable : une 404 du faux navigateur (`Page404.vue`) ; template inconnu : `PageFictive.vue`
@@ -82,7 +85,8 @@ direct (étapes 2 et 3 du back). Types prêts dans `shared/src/protocol.ts` :
 - [x] Barre d'adresse → `ouvrirPage(url)` (`BarreNavigateur.vue`, commune à toutes les pages ; dans Google, une adresse ouvre la page, un autre texte lance une recherche)
 - [ ] Liens dans les pages → `ouvrirPage(url)` : le format des YAML n'a pas encore de lien (syntaxe à décider avec l'équipe scénario)
 - [x] Une page qui change en direct ne clignote pas : `:key` sur les parties (`id`) ; vérifié (élément conservé, position de lecture gardée)
-- [ ] Les images des pages (`photo`, `couverture`, `image`, chemins dans `scenarios/…/assets/`) : voir avec Lucas comment le serveur les sert
+- [x] Les images des pages : le serveur sert `scenarios/…/assets/` sous `/medias/…` et remplace chaque chemin (`fichier`, `photo`, `couverture`, `banniere`, `image`) par cette adresse, à mettre telle quelle dans `src` (déjà le cas dans les templates). Exemple : la photo de David dans la démo
+- [ ] `logo` : quand c'est une image, le serveur envoie une adresse `/medias/…` (sinon un emoji) → l'afficher en `<img>` dans ce cas (Article, Annonce, Forum, Site)
 - [x] **Supprimer `client/src/data/pages.ts`** (et `registry.ts`) : les pages viennent du serveur
 
 ## 4. Les actions du joueur
@@ -135,7 +139,9 @@ Le front ne lit plus aucun fichier de `scenarios/` : l'exception de CLAUDE.md §
 ## 8. Les applications du scénario
 
 - [ ] **Courrier** — *décidé : les mails viennent du scénario et arrivent dans l'appli Courrier.* ⏳ Attend Lucas : comment le contenu des mails s'écrit dans le scénario et arrive à la tablette (`MailThread` ne donne aujourd'hui que `{ contact, envoyes }` et l'entrée `send`). Ensuite : `Mail.vue` affiche les mails reçus du serveur, envoie avec `cmd`, et on supprime ses textes et ceux de `data/scenario.ts`
-- [ ] **Bureau de Maël** — *décidé : ses fichiers (identifiants, manuel du remote shell, pense-bête) viennent du serveur.* ⏳ Attend Lucas pour le moyen : pages (template `IndexFile`, servies avec `page:watch` comme les sites), nouveau type de nœud, ou autre. Ensuite : réécrire l'Explorateur de `BureauWindows.vue` dessus, puis supprimer `data/scenario.ts`
+- [ ] **Bureau de Maël** — *décidé : ses fichiers (identifiants, manuel du remote shell, pense-bête) viennent du serveur.* ⏳ Attend Lucas pour le moyen : pages (template `IndexFile`, lues comme les sites, par une lecture de l'application), nouveau type de nœud, ou autre. Ensuite : réécrire l'Explorateur de `BureauWindows.vue` dessus, puis supprimer `data/scenario.ts`
+Toute application parle au serveur de la même façon (architecture.md §9) : `cmd { node, input, payload }` → `{ ok, message?, data? }`, et `app:update` pour ses lectures suivies ; aucun message propre à une application.
+
 Pour brancher une nouvelle application : son `app` dans `OUVRABLES` (`os/applications.ts`, l'icône n'est plus grisée) et ce qu'elle ouvre dans `ouvrirApp` (`os/BureauWindows.vue`). Son icône apparaît dès que le scénario a le nœud `App`.
 
 - [ ] **Shell simplifié** (`app: Shell`, nœud `shell` de la démo, icône déjà là, grisée) : élévation de privilèges (version d'un logiciel → CVE → shell root, ou GTFOBins), simulation guidée, sans action sur un vrai système

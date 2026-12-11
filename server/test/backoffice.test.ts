@@ -48,7 +48,7 @@ beforeEach(async () => {
     outputs: {
       sessionChanged: () => connections?.sessionChanged(),
       pushViews() {},
-      pagesChanged() {},
+      readsChanged() {},
       journal: (entry) => {
         connections?.journal(entry)
         backoffice?.journal(entry)

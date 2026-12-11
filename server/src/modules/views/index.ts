@@ -4,8 +4,11 @@
  * tout ce dont elles ont besoin leur est passé par la session. Seule porte
  * d'entrée du module.
  *
- * Aussi : le journal de chaque tablette et le faux Google.
+ * Aussi : le journal de chaque tablette, le faux Google, et les lectures des
+ * applications (apps.ts : ce qu'une app demande sans rien changer).
  */
+export { appRead } from './apps.js'
+export type { ReadContext, ReadResult } from './apps.js'
 export { explainCondition, explainPages } from './explain.js'
 export { journalEntryFor, journalFor } from './journal.js'
 export { filterContent, page, visiblePages } from './pages.js'

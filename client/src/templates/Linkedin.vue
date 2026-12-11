@@ -28,7 +28,7 @@ function periode(debut?: string, fin?: string) {
 
 /**
  * Seules les lignes non vides comptent (le YAML peut contenir des champs "").
- * computed : recalculé quand le serveur envoie la page mise à jour (page:update),
+ * computed : recalculé quand le serveur envoie la page mise à jour (app:update),
  * par exemple un nouveau post qui apparaît en cours de partie.
  */
 const experiences = computed(() => (props.data.experiences ?? []).filter((e) => e.poste || e.entreprise))

@@ -12,13 +12,11 @@ import type { Logger } from 'pino'
 import type { Server, Socket } from 'socket.io'
 import { z } from 'zod'
 import type {
+  AppUpdate,
   CommandResult,
   EtatPartie,
   JournalEntry,
-  PageUpdate,
-  PageWatchResult,
   PartieTerminee,
-  RechercheResult,
   PlacesRole,
   TabletteMJ,
   ViewState,
@@ -29,7 +27,7 @@ import { createSeats, type SeatResult, type Seats } from './seats.js'
 
 export type ConnectionsDeps = {
   /** Le point central : connections ne fait que lui transmettre les demandes. */
-  session: Pick<SessionManager, 'page' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor' | 'search' | 'tablets' | 'recordTablet'>
+  session: Pick<SessionManager, 'read' | 'viewFor' | 'dispatch' | 'info' | 'config' | 'journalFor' | 'journalEntryFor' | 'tablets' | 'recordTablet'>
   log: Logger
   /** Appelé quand une tablette se connecte ou se déconnecte (ex. tableau de bord du MJ). */
   onTabletsChanged?: () => void
@@ -41,8 +39,8 @@ export type Connections = {
   sessionChanged(): void
   /** L'état a changé : renvoyer à chaque tablette sa vue, si elle a changé. */
   pushViews(): void
-  /** L'état a changé : renvoyer aux tablettes les pages regardées qui ont changé. */
-  pagesChanged(): void
+  /** L'état a changé : renvoyer aux tablettes les lectures suivies dont la réponse a changé (app:update). */
+  readsChanged(): void
   /** Une nouvelle entrée de journal : `journal:add` aux seules tablettes qu'elle concerne. */
   journal(entry: JournalEntry): void
   /** Places et tablettes connectées, par rôle (vide sans partie ouverte). */
@@ -51,19 +49,21 @@ export type Connections = {
   tablettes(): TabletteMJ[]
 }
 
-const PageRequestSchema = z.object({ url: z.string().min(1) }).strict()
-const SearchSchema = z.object({ query: z.string().max(200) }).strict()
 const CommandSchema = z
   .object({ node: z.string().min(1), input: z.string().min(1), payload: z.unknown().optional() })
   .strict()
 
 type SocketData = { role: string; token: string; tablette: string; sessionId: string }
 
+/** Une lecture suivie : la commande, et la dernière réponse envoyée (JSON), pour n'envoyer que ce qui change. */
+type Follow = { node: string; input: string; payload: unknown; last: string }
+
 /**
- * Une tablette connectée : la dernière vue envoyée et les pages qu'elle regarde,
- * avec la dernière version envoyée de chacune (JSON), pour n'envoyer que ce qui change.
+ * Une tablette connectée : la dernière vue envoyée, et ses lectures suivies
+ * (la dernière de chaque entrée de chaque application : la page ouverte, la
+ * dernière recherche…), clé « nœud.entrée ».
  */
-type Watcher = { socket: Socket; role: string; tablette: string; view: string; pages: Map<string, string> }
+type Watcher = { socket: Socket; role: string; tablette: string; view: string; follows: Map<string, Follow> }
 
 export function attachConnections(io: Server, { session, log, onTabletsChanged }: ConnectionsDeps): Connections {
   const watchers = new Map<string, Watcher>()
@@ -147,7 +147,7 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
   // 2. Connexion acceptée : salle du rôle + welcome.
   io.on('connection', (socket) => {
     const { role, token, tablette } = socket.data as SocketData
-    const watcher: Watcher = { socket, role, tablette, view: '', pages: new Map() }
+    const watcher: Watcher = { socket, role, tablette, view: '', follows: new Map() }
     watchers.set(socket.id, watcher)
 
     void socket.join(role)
@@ -160,44 +160,10 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
     broadcastEtat()
     onTabletsChanged?.()
 
-    // 3. Une page demandée : la session la renvoie filtrée pour ce rôle, ou rien.
-    //    La tablette la regarde désormais : elle recevra ses mises à jour.
-    socket.on('page:watch', (payload: unknown, ack: unknown) => {
-      if (typeof ack !== 'function') return
-      const reply = ack as (result: PageWatchResult) => void
-
-      const request = PageRequestSchema.safeParse(payload)
-      if (!request.success) {
-        log.warn({ role, socketId: socket.id }, 'page:watch mal formé')
-        return reply({ ok: false })
-      }
-
-      const { url } = request.data
-      const page = session.page(role, url)
-      watcher.pages.set(url, JSON.stringify(page))
-      log.debug({ role, url, trouvee: page !== null }, 'page demandée')
-      reply(page ? { ok: true, page } : { ok: false })
-    })
-
-    // 3 bis. Une recherche dans le faux Google : réponse directe, les mots-clés restent ici.
-    socket.on('search', (payload: unknown, ack: unknown) => {
-      if (typeof ack !== 'function') return
-      const reply = ack as (result: RechercheResult) => void
-      const request = SearchSchema.safeParse(payload)
-      if (!request.success) {
-        log.warn({ role, socketId: socket.id }, 'search mal formé')
-        return reply({ results: [] })
-      }
-      reply({ results: session.search(role, tablette, request.data.query) })
-    })
-
-    // 4. La tablette quitte une page : plus de mises à jour pour celle-ci.
-    socket.on('page:unwatch', (payload: unknown) => {
-      const request = PageRequestSchema.safeParse(payload)
-      if (request.success) watcher.pages.delete(request.data.url)
-    })
-
-    // 5. Une action du joueur : transmise à la session, qui vérifie tout.
+    // 3. Une commande d'une application, quelle qu'elle soit : le seul message des tablettes.
+    //    Une LECTURE (une page, une recherche…) est répondue par la session et
+    //    désormais suivie : si sa réponse change, app:update. Une ACTION va au
+    //    moteur, qui vérifie tout.
     socket.on('cmd', (payload: unknown, ack: unknown) => {
       if (typeof ack !== 'function') return
       const reply = ack as (result: CommandResult) => void
@@ -209,6 +175,13 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
       }
 
       const { node, input, payload: value } = command.data
+      const read = session.read(role, tablette, { node, input, payload: value })
+      if (read) {
+        watcher.follows.set(`${node}.${input}`, { node, input, payload: value, last: JSON.stringify(read) })
+        log.debug({ role, node, input, ok: read.ok }, 'lecture')
+        return reply(read)
+      }
+
       reply(
         session.dispatch({
           node,
@@ -250,16 +223,18 @@ export function attachConnections(io: Server, { session, log, onTabletsChanged }
       for (const watcher of watchers.values()) sendView(watcher)
     },
 
-    pagesChanged() {
-      for (const { socket, role, pages } of watchers.values()) {
-        for (const [url, last] of pages) {
-          const page = session.page(role, url)
-          const json = JSON.stringify(page)
-          if (json === last) continue
-          pages.set(url, json)
-          const update: PageUpdate = { url, page }
-          socket.emit('page:update', update)
-          log.debug({ role, url, visible: page !== null }, 'page mise à jour envoyée')
+    readsChanged() {
+      for (const { socket, role, tablette, follows } of watchers.values()) {
+        for (const follow of follows.values()) {
+          // Sans trace dans le journal : ce n'est pas le joueur qui redemande.
+          // null : l'application n'est plus visible pour cette tablette.
+          const result = session.read(role, tablette, follow, false) ?? { ok: false, message: 'Indisponible pour le moment' }
+          const json = JSON.stringify(result)
+          if (json === follow.last) continue
+          follow.last = json
+          const update: AppUpdate = { node: follow.node, input: follow.input, payload: follow.payload, result }
+          socket.emit('app:update', update)
+          log.debug({ role, node: follow.node, input: follow.input, ok: result.ok }, 'lecture mise à jour envoyée')
         }
       }
     },

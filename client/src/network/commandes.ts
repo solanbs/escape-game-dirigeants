@@ -1,8 +1,8 @@
 /*
  * Les actions des joueurs (champ de saisie, application…) envoyées au serveur.
  * Le front ne juge jamais la réponse : il transmet, le serveur décide et renvoie
- * { ok, message? } (ex. « Accès accepté »). Les conséquences (vue, pages, journal)
- * arrivent ensuite d'elles-mêmes, par view / page:update / journal:add.
+ * { ok, message?, data? } (ex. « Accès accepté »). Les conséquences (vue, pages, journal)
+ * arrivent ensuite d'elles-mêmes, par view / app:update / journal:add.
  */
 import type { Command, CommandResult } from '@escape/shared'
 import { socket } from './socket'

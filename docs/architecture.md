@@ -45,7 +45,7 @@
 | Terme | Définition |
 |---|---|
 | **Socket** | Une connexion **qui reste ouverte** entre une tablette et le serveur (Socket.IO). Les deux côtés peuvent s'envoyer des messages à tout moment. |
-| **Message** | Ce qu'un côté envoie à l'autre : un nom (`page:watch`) et un contenu (`{ url }`). |
+| **Message** | Ce qu'un côté envoie à l'autre : un nom (`cmd`) et un contenu (`{ node, input, payload }`). |
 | **Réponse directe** (« ack ») | La réponse du serveur à **la seule tablette** qui a posé la question. |
 | **Salle** (« room ») | Un groupe de sockets. Un rôle = une salle ; on peut écrire à toute une salle d'un coup. |
 | **Jeton de reconnexion** | Donné par le serveur à une tablette acceptée. La tablette le renvoie après un redémarrage pour retrouver son rôle. |
@@ -103,7 +103,7 @@ scenarios/<nom>/
   indices/*.yml             les indices préparés pour le MJ
   search.yaml               les recherches du faux Google
   config.yaml               rôles, mots de passe, nombre de joueurs
-  assets/                   images des pages
+  assets/                   images des pages, servies sous /medias/<nom>/… (format_pages.md, « Les images »)
 
 templates/pages/*.yml       gabarits vierges, un par template
 templates/scenario.yaml     gabarit commenté du déroulé (tous les types de nœuds)
@@ -168,7 +168,7 @@ client/src/
 | **index.ts** | Créer les modules et les brancher. | — | toute logique de jeu |
 | **session** | Le point central : reçoit toutes les demandes, vérifie qu'elles sont permises (partie lancée ? en pause ?), appelle les modules dans l'ordre, écrit dans le journal (seule à le faire), vérifie et écrit les indices du MJ, prévient les sorties. | `create`, `start`, `pause`, `resume`, `end`, `dispatch`, `force`, `page`, `viewFor`, `journal`, `journalFor`, `sendHint` | Socket.IO, le protocole IoT, les fichiers |
 | **timeline** | Faire avancer le déroulé : vérifier `allow`, faire tourner les nœuds, suivre les liens, mémoriser `fired`, produire des effets. **Pur**, sans I/O. | `createEngine(scénario)` → `init`, `run` | les pages, le réseau, le stockage |
-| **views** | Construire ce que voit un rôle : sa vue, les pages, les résultats du faux Google et le journal, filtrés par `visible` et `pour`. Expliquer la visibilité d'une page (utilisé pour le tableau de bord du MJ). | `view`, `page`, `search`, `journalFor`, `explain` | le réseau, la timeline, le MJ |
+| **views** | Construire ce que voit un rôle : sa vue, les pages, les résultats du faux Google et le journal, filtrés par `visible` et `pour`. Répondre aux **lectures** des applications (`apps.ts` : le navigateur lit des pages et cherche dans le faux Google). Expliquer la visibilité d'une page (utilisé pour le tableau de bord du MJ). | `view`, `page`, `search`, `appRead`, `journalFor`, `explain` | le réseau, la timeline, le MJ |
 | **scenario-loader** | Lire un dossier de scénario et **tout vérifier** (section 5.7), quand le MJ le charge et au démarrage pour lister les scénarios. | `loadScenario(dossier)` | l'exécution de la partie |
 | **connections** | Les tablettes : mot de passe → rôle, places par rôle, jetons, salles, pages regardées, aller-retour des messages. | les sorties de la session : `pushViews`, `pagesChanged`, `journal` ; `tablettes()` (identifiant stable de chaque tablette, « ops-2 ») | les règles du jeu |
 | **backoffice** | **Le seul module qui connaît le MJ** : son compte, son portail (`/backoffice`, namespace Socket.IO à part), ses commandes (charger un scénario, lancer, pause, fin, forcer, envoyer un indice), son tableau de bord, le « voir comme… » et le journal complet (section 8). | `attachBackoffice`, `createGmAccount` ; la sortie `journal` | le réseau des joueurs, les fichiers du scénario |
@@ -282,7 +282,7 @@ Le serveur filtre la page pour chaque rôle, retire les clés `visible`, et envo
 
 Le fichier est facultatif (sans lui, le faux Google ne trouve rien). Il est vérifié au chargement : une `url` qui n'est pas celle d'une page, ou une expression régulière invalide, rend le scénario invalide.
 
-Les mots-clés restent sur le serveur : la tablette envoie sa saisie (`search`) et reçoit seulement les résultats. La façon d'écrire les mots-clés est décrite dans [format_pages.md](./format_pages.md).
+Les mots-clés restent sur le serveur : la tablette envoie sa saisie (lecture `search` du navigateur, section 9) et reçoit seulement les résultats. La façon d'écrire les mots-clés est décrite dans [format_pages.md](./format_pages.md).
 
 ### 5.4 `indices/*.yml`
 
@@ -579,12 +579,24 @@ Types dans `shared/src/protocol.ts`.
 
 **Tablettes** (namespace principal) : connexion `io({ auth: { code, password } })` ou `io({ auth: { token } })`.
 
+**Un seul protocole pour toutes les applications.** Navigateur, champ de saisie, courrier, shell… : chaque application est un nœud de la vue, et elle parle au serveur avec le même message, `cmd`. Les pages ne sont pas à part : ce sont les données que lit le navigateur. Une application nouvelle n'ajoute aucun message.
+
 | Client → serveur | Contenu | Réponse directe |
 |---|---|---|
-| `cmd` | `{ node, input, payload? }` | `{ ok, message? }` |
-| `page:watch` | `{ url }` | `{ ok: true, page }` ou `{ ok: false }` |
-| `page:unwatch` | `{ url }` | — |
-| `search` | `{ query }` : la saisie, telle quelle (200 caractères au plus) | `{ results }` : `{ url, title, snippet }[]`, seulement ceux que la tablette peut voir ; jamais les mots-clés |
+| `cmd` | `{ node, input, payload? }` : l'entrée `input` du nœud `node` (une application de sa vue) | `{ ok, message?, data? }` ; `data` : ce que la tablette a demandé (une page, des résultats…) |
+
+Deux sortes d'entrées, mais un seul message :
+- une **action** change la partie et peut la faire avancer (`PasswordLock.submit`, `MailThread.send`…) : elle passe par le moteur, qui vérifie `allow` et le statut de la partie ;
+- une **lecture** demande quelque chose sans rien changer : elle est répondue par le module `views` (`apps.ts`), à partir du contenu du scénario et de l'avancement. Il faut que la tablette voie l'application (nœud visible pour son rôle et actif, partie lancée ou en pause) ; `allow` ne s'applique pas. Une lecture peut laisser une trace dans le journal du MJ (la recherche).
+
+Les lectures du navigateur (nœud `App`, `app: Browser`) :
+
+| Entrée | `payload` | `data` de la réponse |
+|---|---|---|
+| `open` | `{ url }` | la `PageView`, filtrée pour le rôle ; `{ ok: false, message: 'Page introuvable' }` si elle n'existe pas **ou** n'est pas visible (même réponse) |
+| `search` | `{ query }` : la saisie telle quelle (200 caractères au plus) | `{ results }` : `{ url, title, snippet }[]`, seulement ceux que la tablette peut voir ; jamais les mots-clés |
+
+**Lectures suivies** : le serveur retient la dernière lecture de chaque entrée de chaque application (la page ouverte, la dernière recherche) et, après chaque changement d'état, la recalcule ; si la réponse a changé, il envoie `app:update`. Ouvrir une autre page remplace la précédente ; une page fermée n'a pas à être signalée (ses mises à jour sont ignorées par le front).
 
 | Serveur → client | Contenu | Quand |
 |---|---|---|
@@ -592,7 +604,7 @@ Types dans `shared/src/protocol.ts`.
 | `partie:etat` | `{ equipe, statut, roles }` : statut de la partie et, par rôle, places (`max`) et tablettes connectées | à chaque connexion ou déconnexion d'une tablette, et à chaque changement de statut |
 | `partie:terminee` | `{ message }` | quand le MJ termine la partie (la tablette est ensuite déconnectée) |
 | `view` | `ViewState` du rôle | à la connexion, puis dès qu'elle change, **quelle qu'en soit la cause** (action d'un autre joueur, du MJ, de l'IoT, du temps) : la tablette n'a rien à demander |
-| `page:update` | `{ url, page }` : la `PageView` complète, ou `page: null` si elle n'est plus visible | quand une page regardée a changé |
+| `app:update` | `{ node, input, payload, result }` : la nouvelle réponse (`{ ok, message?, data? }`) à une lecture suivie ; `payload` dit laquelle (ex. `{ url }`) | quand cette réponse a changé (une partie de page apparaît, une page devient visible ou disparaît, un résultat se débloque) |
 | `journal` | `JournalVue[]` : toutes les entrées adressées à son rôle ou à elle (jamais les signaux, refus, statut) | à chaque connexion |
 | `journal:add` | `JournalVue` : une nouvelle entrée qui la concerne | à chaque nouvelle entrée |
 
@@ -620,9 +632,9 @@ type NodeView  = { id: string; type: string; enabled: boolean; data: unknown }
 type PageView  = { url: string; template: string; onglet?: { icone?: string }; data: unknown }
 ```
 
-- **Toujours l'état complet** (vue, page), jamais des différences : une tablette qui redémarre retrouve tout. Le journal fait exception : on ne fait qu'y ajouter, donc il est envoyé en entier à la connexion puis entrée par entrée.
-- **Ouvrir une page renvoie son contenu actuel** : pas de fenêtre de course entre « je lis » et « je m'abonne ».
-- **Après chaque changement d'état**, quelle qu'en soit la cause, le serveur recalcule la vue de chaque tablette connectée et les pages qu'elle regarde (il garde la dernière version envoyée de chacune), et n'envoie que ce qui a changé, à qui c'est arrivé.
+- **Toujours l'état complet** (vue, réponse d'une lecture), jamais des différences : une tablette qui redémarre retrouve tout. Le journal fait exception : on ne fait qu'y ajouter, donc il est envoyé en entier à la connexion puis entrée par entrée.
+- **Une lecture renvoie la réponse actuelle et devient suivie dans le même temps** : pas de fenêtre de course entre « je lis » et « je m'abonne ».
+- **Après chaque changement d'état**, quelle qu'en soit la cause, le serveur recalcule la vue de chaque tablette connectée et ses lectures suivies (il garde la dernière version envoyée de chacune), et n'envoie que ce qui a changé, à qui c'est arrivé.
 
 ---
 
@@ -782,7 +794,7 @@ Les appareils resteraient des capteurs et des actionneurs, sans logique de scén
 
 | Couche | Choix |
 |---|---|
-| Serveur | Node + TypeScript, Express (fichiers statiques), Socket.IO |
+| Serveur | Node + TypeScript, Express (front compilé, images des pages sous `/medias`), Socket.IO |
 | Front | Vue 3 + Vite, application monopage |
 | Contrats | `shared/` |
 | Format du scénario | YAML, lu **côté serveur uniquement** (`js-yaml`) |

@@ -12,6 +12,7 @@ import { pinoHttp } from 'pino-http'
 import { Server } from 'socket.io'
 import type { IotDesiredState } from '@escape/shared/iot'
 import { logger } from './logger.js'
+import { mediasRouter } from './medias.js'
 import { attachBackoffice, createGmAccount, GmAccountError, type Backoffice, type GmAccount } from './modules/backoffice/index.js'
 import { attachConnections, type Connections } from './modules/connections/index.js'
 import { createIot } from './modules/iot/index.js'
@@ -89,7 +90,7 @@ const session = new SessionManager({
       connections?.pushViews()
       backoffice?.refresh()
     },
-    pagesChanged: () => connections?.pagesChanged(),
+    readsChanged: () => connections?.readsChanged(),
     // Chaque entrée de journal : aux tablettes concernées, et toujours au MJ.
     journal: (entry) => {
       connections?.journal(entry)
@@ -148,6 +149,9 @@ app.use(
 app.get('/api/ping', (_req, res) => {
   res.json({ ok: true, uptime: process.uptime() })
 })
+
+// Les images des pages : le dossier assets/ de chaque scénario, sous /medias.
+app.use(mediasRouter(games))
 
 // ---------------------------------------------------------------------------
 // Temps réel (Socket.IO) + modules

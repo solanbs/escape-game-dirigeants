@@ -38,14 +38,14 @@ export function fakeOutputs() {
   const calls = {
     sessionChanged: 0,
     pushViews: 0,
-    pagesChanged: 0,
+    readsChanged: 0,
     journal: [] as JournalEntry[],
     cue: [] as CueName[],
   }
   const outputs: Outputs = {
     sessionChanged: () => void calls.sessionChanged++,
     pushViews: () => void calls.pushViews++,
-    pagesChanged: () => void calls.pagesChanged++,
+    readsChanged: () => void calls.readsChanged++,
     journal: (entry) => void calls.journal.push(entry),
     cue: (name) => void calls.cue.push(name),
   }

@@ -20,7 +20,7 @@ import type {
   NodeView,
   PourJournal,
   PageView,
-  ResultatRecherche,
+  CommandResult,
   Role,
   ScenarioSummary,
   SessionInfo,
@@ -32,13 +32,13 @@ import { JOURNAL_DATA, PourSchema, rolesOf, ScenarioError, type IndiceDef, type 
 import { describeActor, formatTrace } from '../timeline/index.js'
 import type { Effect, EngineInput, InputResult, RunResult, ViewClock } from '../timeline/index.js'
 import {
+  appRead,
   explainCondition,
   explainPages,
   isVisible,
   journalEntryFor,
   journalFor,
   page as pageFor,
-  search,
   visiblePages,
 } from '../views/index.js'
 import type { GameLoader, LoadedGame } from './games.js'
@@ -134,14 +134,25 @@ export class SessionManager {
   }
 
   /**
-   * Le faux Google : les résultats de cette saisie que ce rôle peut voir (module views).
-   * Chaque recherche est notée dans le journal du MJ (où bloquent les joueurs ?).
+   * Une LECTURE d'application : ce qu'une app demande sans rien changer à la
+   * partie (le navigateur : `open` une page, `search` dans le faux Google ;
+   * module views, apps.ts). Renvoie null si ce n'est pas une lecture : c'est
+   * alors une action, à passer au moteur (`dispatch`).
+   *
+   * La tablette doit voir l'application (nœud visible pour son rôle et actif,
+   * partie lancée ou en pause). `trace` : écrire la trace éventuelle dans le
+   * journal du MJ (faux si on recalcule une lecture suivie, pour app:update).
    */
-  search(role: Role, tablette: string, query: string): ResultatRecherche[] {
-    if (!this.isOpen) return []
-    const results = search(this.game!.searches, this.game!.pages, query, role, this.session!.state.fired)
-    if (query.trim()) this.writeJournal('recherche', { de: tablette, saisie: query.trim(), resultats: results.length })
-    return results
+  read(role: Role, tablette: string, command: { node: string; input: string; payload?: unknown }, trace = true): CommandResult | null {
+    const node = this.viewFor(role).nodes.find((n) => n.id === command.node)
+    if (!node || node.type !== 'App') return null
+    const lecture = appRead((node.data as { app?: unknown }).app, command.input)
+    if (!lecture) return null
+
+    const { pages, searches } = this.game!
+    const { journal, ...result } = lecture({ pages, searches, role, fired: this.session!.state.fired }, command.payload)
+    if (journal && trace) this.writeJournal(journal.type, { de: tablette, ...journal.data })
+    return result
   }
 
   /** Vue complète pour un rôle : c'est ce qui part vers les tablettes. */
@@ -517,14 +528,14 @@ export class SessionManager {
   }
 
   /**
-   * Sauvegarde + envoi des nouvelles vues et pages.
+   * Sauvegarde + envoi des nouvelles vues et des lectures suivies qui ont changé.
    * `lifecycle` : la partie s'ouvre, change de statut ou se termine.
    */
   private commit(lifecycle: boolean) {
     if (this.session) this.repo.save(this.session)
     if (lifecycle) this.out.sessionChanged()
     this.out.pushViews()
-    this.out.pagesChanged()
+    this.out.readsChanged()
   }
 
   /** Temps de partie écoulé (ms), pauses exclues. C'est l'heure que voit le moteur. */
