@@ -223,7 +223,7 @@ title: Intrusion chez Carbona Racing Team
 nodes:
   browser:
     type: App
-    config: { title: Navigateur, app: Browser }
+    config: { title: Navigateur, app: Browser, emplacements: [bureau, barre] }
     visible: { roles: [master, ops] }
 
   alarmPanel:
@@ -249,6 +249,7 @@ links:                              # [nœud.sortie, nœud.entrée]
 ```
 
 - Un nœud : `type`, `config` (vérifiée selon le type), `enabled`, `allow`, `visible`, `journal`. Toute autre clé est refusée.
+- **Chaque icône d'une tablette vient d'un nœud** (CLAUDE.md §3.11) : une application = un nœud `App`, un champ de saisie = un nœud `PasswordLock`. Le front n'ajoute aucune application (seule exception : le Journal). `App` : `config: { title, app, emplacements? }` ; `app` : `Browser`, `Mail`, `Files` (ouverts par le front), `Shell`, `Cracker`, `Exfil` (icône grisée pour l'instant) ; `emplacements` : un ou plusieurs parmi `bureau`, `barre` (barre des tâches), `menu` (menu Démarrer), `bureau` si absent. Ce champ n'existe que pour `App`.
 - `journal:` : pour chaque sortie, l'entrée écrite dans le journal (type `scenario`) quand elle est déclenchée, par un joueur comme par le MJ :
   `journal: { solved: { texte: "Alarme désactivée à {heure}.", pour: { roles: [master, ops] }, notifier: true } }`.
   `texte` est obligatoire ; `pour` vaut `{ tous: true }` ou `{ roles: [...] }`, absent = MJ seul ; `notifier` vaut `false` par défaut. Chaque clé doit être une sortie du nœud.
@@ -316,7 +317,7 @@ roles:
     joueurs: { min: 1, max: 6 }
 ```
 
-- `ecran` : l'écran que le front affiche pour ce rôle.
+- `ecran` : l'écran que le front affiche pour ce rôle (`bureau`, `bureau-lecture` : `client/src/ecrans.ts`). L'écran ne dit que la façon d'afficher ; les applications d'un rôle sont les nœuds `App` qu'il voit (`visible`).
 - `joueurs.max` : au-delà, une nouvelle tablette de ce rôle est refusée.
 - Ajouter un rôle = l'ajouter ici, puis l'utiliser dans `visible`, `allow`, `pour`. Aucun code à modifier.
 - Le MJ n'est pas ici : son mot de passe est dans `.env`.
@@ -681,8 +682,10 @@ Le serveur reste la **source de vérité**. Le `iot-gateway` est un exécuteur m
 
 Règles :
 
-- une commande est une `Promise` côté serveur, corrélée par `commandId` ;
-- deux acks distincts : `COMMAND_ACK` pour les commandes, `EVENT_ACK` pour le code ;
+- une commande est une `Promise` côté serveur, corrélée par `commandId`, avec un timeout de 5 secondes par défaut (configurable à la création de l'adapter) ;
+- les messages gateway → serveur (`HELLO`, `COMMAND_ACK`, `EVENT`, `STATE`) sont validés à l'exécution ; un payload invalide est ignoré et journalisé sans son contenu ;
+- les commandes d'un cue partent en parallèle en best effort ; en cas d'échec partiel, le résultat liste les commandes échouées et le nombre appliqué, sans rollback matériel ;
+- deux acks distincts : `COMMAND_ACK` pour les commandes, `EVENT_ACK` pour le code ; le traitement du code expire après 5 secondes par défaut ;
 - la porte et le mouvement sont fire-and-forget, sans ack ;
 - il n'y a pas d'événement audio gateway → serveur : l'audio est une commande, et son état réel remonte via `STATE` ;
 - la porte est un capteur d'entrée, jamais dans `desiredState` ;
@@ -743,11 +746,13 @@ Le moteur ne voit que l'interface `IotPort`. Le raccordement se fait dans `app.t
 | session → gateway | `getSessionId()`, `getDesiredState()` | l'id vient de la session active ; l'état désiré découle des cues joués | ⏳ (valeurs temporaires dans `index.ts`) |
 | supervision | `getSnapshot()`, `onGatewayStatus()` | affichés dans la console MJ | ⏳ |
 
+Test manuel audio : `IOT_AUDIO_SMOKE_TEST=1` joue la piste configurée par `IOT_AUDIO_SMOKE_TRACK` (défaut `alarm.mp3`) quand la gateway est en ligne. Le code est isolé dans `server/src/dev/audio-smoke.ts` ; il peut être activé explicitement en développement comme en Docker, et ses timers sont nettoyés à l'arrêt du serveur.
+
 ### 11.5 Points encore ouverts
 
 - Sémantique exacte de `null` dans `IotDesiredState` : « éteint/arrêté » ou « ne rien changer ».
 - `IotStateReport` existe dans `shared`, mais l'adapter serveur attend actuellement `IotDeviceState` pour `STATE`.
-- Pour l'instant un seul gateway est pris en charge ; le serveur sélectionne le premier socket connecté.
+- Un seul `gatewayId` est pris en charge : le serveur refuse une deuxième gateway avec un autre identifiant. Une reconnexion du même `gatewayId` remplace l'ancien socket.
 - La reprise audio après reconnexion ne gère pas encore de position dans la piste.
 
 ### 11.6 Perspective MQTT (information)

@@ -533,7 +533,7 @@
     font-size: 4rem;
   }
 }
-/* Champ de la barre d'adresse (BarreNavigateur, FakeGoogle) : on tape une adresse. */
+/* Champ de la barre d'adresse (BarreNavigateur, Google) : on tape une adresse. */
 .browser-address__saisie {
   flex: 1;
   min-width: 0;

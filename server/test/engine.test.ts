@@ -241,6 +241,33 @@ describe('types de nœuds', () => {
     for (const input of ['a', 'a', 'b', 'b']) s = e.run(s, { node: 'gate', input, from: gm }).state
     assert.deepEqual(s.nodes.count?.data, { n: 1 })
   })
+
+  it('App envoie ses emplacements (bureau par défaut) et refuse un emplacement inconnu', () => {
+    const e = createEngine(
+      {
+        id: 'app',
+        title: '',
+        nodes: {
+          seule: { type: 'App', config: { title: 'Shell', app: 'Shell' } },
+          partout: { type: 'App', config: { title: 'Courrier', app: 'Mail', emplacements: ['bureau', 'barre', 'menu'] } },
+        },
+        links: [],
+      },
+      registry,
+    )
+    const data = Object.fromEntries(e.view(e.init(), () => true).map((v) => [v.id, v.data]))
+    assert.deepEqual(data.seule, { title: 'Shell', app: 'Shell', emplacements: ['bureau'] })
+    assert.deepEqual(data.partout, { title: 'Courrier', app: 'Mail', emplacements: ['bureau', 'barre', 'menu'] })
+
+    for (const emplacements of [['plafond'], []]) {
+      const bad: Scenario = { id: 'bad', title: '', nodes: { app: { type: 'App', config: { title: 'X', app: 'Y', emplacements } } }, links: [] }
+      assert.throws(() => createEngine(bad, registry), (err: unknown) => {
+        assert.ok(err instanceof EngineError)
+        assert.ok(err.problems.some((p) => p.startsWith('app.config.emplacements')), err.problems.join(' | '))
+        return true
+      })
+    }
+  })
 })
 
 describe('le MJ force une sortie (fire)', () => {

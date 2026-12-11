@@ -29,7 +29,7 @@ La documentation est dans `docs/` (index : `docs/README.md`). À lire selon ce q
 ## 3. Les décisions qui ne se discutent pas sans l'utilisateur
 
 1. **Le serveur fait autorité.** Les tablettes envoient des commandes ; le serveur vérifie tout et renvoie l'état. Cacher un bouton ne protège rien : des joueurs ouvriront les outils de développement.
-2. **Aucune solution ni aucun contenu de jeu dans le code du front.** Tout ce qui est dans le JS est lisible par les joueurs. Le contenu vit dans les YAML, lus par le serveur, qui n'envoie que ce que chaque tablette a le droit de voir. *(Exception provisoire et assumée : le front lit encore `search.yaml` au build pour le faux Google, cf. `client/src/data/recherches.ts`, à remplacer par `network/recherche.ts` maintenant que l'étape 9 du back est faite. Les pages, elles, viennent du serveur. Ne pas étendre cette exception.)*
+2. **Aucune solution ni aucun contenu de jeu dans le code du front.** Tout ce qui est dans le JS est lisible par les joueurs. Le contenu vit dans les YAML, lus par le serveur, qui n'envoie que ce que chaque tablette a le droit de voir. Les pages comme les recherches du faux Google (`network/recherche.ts`) viennent du serveur : le front ne lit aucun fichier de `scenarios/`.
 3. **Le moteur prend en entrée un dossier de scénario** : `scenario.yaml` (nœuds + liens), `pages/`, `indices/`, `search.yaml`, `config.yaml` (rôles, mots de passe, nombre de joueurs). La config technique (port, mot de passe du MJ, jeton IoT) est dans `.env`.
 4. **Les rôles sont définis dans `config.yaml`.** Le code n'en connaît aucun.
 5. **Le MJ n'est pas un rôle** : c'est un acteur privilégié, géré uniquement par le module `backoffice`, avec son propre portail (`/backoffice`). C'est lui qui ouvre une partie en chargeant un scénario ; les joueurs la rejoignent avec son **code de 4 caractères** et le mot de passe de leur rôle (`config.yaml`). Il voit tout, peut tout déclencher, et n'apparaît dans **aucun** fichier du scénario (jamais dans `visible`, `allow`, `pour`).
@@ -38,6 +38,7 @@ La documentation est dans `docs/` (index : `docs/README.md`). À lire selon ce q
 8. **Un journal unique**, natif du moteur. Par défaut, une entrée n'est vue que par le MJ ; les joueurs ne voient que ce qui leur est adressé (`pour`). La mécanique du jeu ne sort jamais chez les joueurs.
 9. **Le faux Google est le seul moteur de recherche du jeu**, et il est côté serveur (`search.yaml`). Les autres barres de recherche sont décoratives.
 10. **On construit par étapes qui marchent de bout en bout** (`docs/plan-back.md`).
+11. **Chaque icône d'une tablette vient d'un nœud du scénario.** Une application = un nœud `App` (`Browser`, `Mail`, `Files`, `Shell`…), un champ de saisie = un nœud `PasswordLock`. Le front n'ajoute aucune application de lui-même : sans nœud `App` `Mail` visible par le rôle, pas de Courrier. Où va l'icône d'une application se dit dans le nœud `App`, avec `emplacements` : `bureau`, `barre` (barre des tâches), `menu` (menu Démarrer), un ou plusieurs (absent : `bureau`) ; ce champ n'existe que pour les nœuds `App`. Seule exception : le Journal, natif du moteur, présent sur chaque tablette.
 
 ## 4. Organisation du dépôt et domaines
 
@@ -71,6 +72,7 @@ scripts/       outils communs (check-docker.sh)                 tout le monde
 **Front** (`client/`)
 - Une seule couche parle au serveur : `network/`. Les composants n'importent jamais `socket.io-client` ni `network/socket.ts` ; ils appellent les fonctions de `network/` et lisent l'état dans `state/`.
 - **L'exemple de référence est la connexion** : `network/connexion.ts` (parle au serveur), `state/connexion.ts` (l'état), `shells/Connexion.vue` (l'écran). Toute nouvelle liaison avec le serveur (pages, commandes…) suit le même modèle.
+- Les icônes du bureau, de la barre des tâches et du menu Démarrer sont construites depuis les nœuds `App` de la vue (`os/applications.ts`, `os/Application.vue`), jamais écrites en dur (§3.11). `ecrans.ts` ne choisit que le composant de l'écran, pas ses applications.
 - Aucun texte de jeu en dur dans un `.vue` : un template affiche des données reçues. Pas de `v-html` sur du texte venant du serveur ou du MJ (exception : le formatage `**gras**` maîtrisé de `data/texte.ts`).
 - Connexion (déjà faite) : `io({ auth: { code, password } })`, jeton reçu dans `welcome` gardé dans le navigateur, retour à l'écran de connexion si le serveur refuse le jeton ou envoie `partie:terminee`. Le back-office du MJ (`/backoffice`) suit le même modèle : `network/backoffice.ts`, `state/backoffice.ts`, `shells/BackOffice.vue`.
 

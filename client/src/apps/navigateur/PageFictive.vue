@@ -4,17 +4,17 @@
  * front ne connaît pas (faute de frappe dans le YAML, ou template pas encore
  * écrit). Affiche la barre du navigateur et un message, au lieu d'un écran vide.
  * Pour ajouter un template : son enveloppe Page<Nom>.vue, puis la table
- * ENVELOPPES d'App.vue.
+ * ENVELOPPES de Navigateur.vue.
  */
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import type { PageView } from '@escape/shared'
 
 const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
 
 
-console.warn(`[PageFictive] « ${props.page.url} » : template inconnu « ${props.page.template} » (absent de la table ENVELOPPES d'App.vue)`)
+console.warn(`[PageFictive] « ${props.page.url} » : template inconnu « ${props.page.template} » (absent de la table ENVELOPPES de apps/navigateur/Navigateur.vue)`)
 </script>
 
 <template>
@@ -27,7 +27,7 @@ console.warn(`[PageFictive] « ${props.page.url} » : template inconnu « ${prop
       <h1>Ce site est inaccessible</h1>
       <p>
         Template <code>{{ page.template }}</code> inconnu : vérifier l'orthographe dans le YAML,
-        ou l'ajouter à la table <code>ENVELOPPES</code> de <code>client/src/App.vue</code>.
+        ou l'ajouter à la table <code>ENVELOPPES</code> de <code>client/src/apps/navigateur/Navigateur.vue</code>.
       </p>
       <button type="button" @click="$emit('back')">Retour</button>
     </main>

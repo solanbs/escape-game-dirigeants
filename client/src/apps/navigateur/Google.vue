@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import '@/styles/style_google.css'
-import { expressionAuHasard, rechercher } from '@/data/recherches'
 import { estUneAdresse, normaliserAdresse } from '@/data/texte'
+import { effacerRecherche, rechercher } from '@/network/recherche'
+import { recherche } from '@/state/recherche'
 
 const pesquisa = ref('')
 const compteOuvert = ref(false)
 const ongletCompte = ref('compte')
 const estMaximisee = ref(true)
-const rechercheLancee = ref(false)
-const requeteLancee = ref('')
 const applicationsOuvertes = ref(false)
 
 /** `avecCourrier` : la tablette a-t-elle le courrier (écran, voir ecrans.ts) ? Sinon, pas d'accès à Gmail. */
@@ -18,7 +17,7 @@ defineProps<{ avecCourrier: boolean; ongletSite?: string | null }>()
 
 const emit = defineEmits<{
   close: []
-  /** url de la page cliquée : App.vue la demande au serveur (page:watch). */
+  /** url de la page cliquée : Navigateur.vue la demande au serveur (page:watch). */
   openSite: [url: string]
   openMail: []
   /** × de l'onglet de la page : on ferme cet onglet. */
@@ -40,18 +39,17 @@ function allerA() {
   lancerRecherche()
 }
 
-const lancerRecherche = () => {
-  requeteLancee.value = pesquisa.value
-  rechercheLancee.value = pesquisa.value.trim().length > 0
+/**
+ * La recherche se fait sur le SERVEUR (network/recherche.ts, message `search`) :
+ * il compare la saisie aux mots-clés de search.yaml, qui ne quittent jamais le
+ * serveur, et renvoie seulement les résultats que cette tablette a le droit de voir.
+ * Les résultats arrivent dans state/recherche.ts.
+ */
+function lancerRecherche() {
+  const saisie = pesquisa.value.trim()
+  if (saisie) rechercher(saisie)
+  else effacerRecherche()
 }
-
-const chance = () => {
-  pesquisa.value = expressionAuHasard()
-  lancerRecherche()
-}
-
-/** Résultats lus dans scenarios/scenario1_red_team/search.yaml (voir data/recherches.ts). */
-const resultats = computed(() => rechercher(requeteLancee.value))
 </script>
 
 <template>
@@ -182,16 +180,18 @@ const resultats = computed(() => rechercher(requeteLancee.value))
 
         <div class="search-buttons">
           <button class="btn" type="button" @click="lancerRecherche">Recherche Google</button>
-          <button class="btn" type="button" @click="chance">J'ai de la chance</button>
+          <!-- Décoratif (décision d'équipe) : les mots-clés restent sur le serveur, rien à tirer au hasard. -->
+          <button class="btn" type="button">J'ai de la chance</button>
         </div>
 
-        <section v-if="rechercheLancee" class="search-results" aria-label="Résultats de recherche">
+        <section v-if="recherche.statut !== 'aucune'" class="search-results" aria-label="Résultats de recherche">
           <p class="search-feedback">
-            Résultats de recherche pour : <strong>{{ requeteLancee }}</strong>
+            Résultats de recherche pour : <strong>{{ recherche.saisie }}</strong>
           </p>
+          <p v-if="recherche.statut === 'en-cours'" class="search-no-result">Recherche…</p>
           <!-- Le serveur décide si la page existe : sinon, le navigateur affiche une 404. -->
           <button
-            v-for="r in resultats"
+            v-for="r in recherche.statut === 'faite' ? recherche.resultats : []"
             :key="r.url"
             class="search-result"
             type="button"
@@ -201,7 +201,7 @@ const resultats = computed(() => rechercher(requeteLancee.value))
             <strong>{{ r.title }}</strong>
             <span>{{ r.snippet }}</span>
           </button>
-          <p v-if="resultats.length === 0" class="search-no-result">
+          <p v-if="recherche.statut === 'faite' && recherche.resultats.length === 0" class="search-no-result">
             Aucun résultat pertinent trouvé pour cette recherche.
           </p>
         </section>

@@ -5,6 +5,7 @@ import type {IotAdapter, IotDeps} from './socket-adapter.js'
 export type {IotAdapter, IotDeps} from './socket-adapter.js'
 export type {IotAdminPort} from './admin-port.js'
 export type {
+    IotCommandFailure,
     IotCommandResult,
     IotPort,
     IotSnapshot,

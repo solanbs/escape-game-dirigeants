@@ -29,8 +29,13 @@ import type {Namespace, Server, Socket} from "socket.io";
 import {createRegistry} from "./registry.js";
 import {CUES} from "./cues.js";
 import {logger} from "../../logger.js";
-import {randomUUID} from "node:crypto";
+import {randomUUID, timingSafeEqual} from "node:crypto";
 import type {IotAdminPort} from "./admin-port.js";
+import {z} from "zod";
+import {commandAckSchema, deviceStateSchema, eventSchema, helloSchema} from "./protocol-schemas.js";
+
+const DEFAULT_COMMAND_TIMEOUT_MS = 5000
+const DEFAULT_CODE_HANDLER_TIMEOUT_MS = 5000
 
 type PendingCommand = {
     commandId: CommandId
@@ -45,6 +50,46 @@ type PendingCommand = {
 export type IotDeps = {
     getDesiredState: () => IotDesiredState
     getSessionId: () => string
+    /** Délai maximal d'attente d'une commande gateway (5 s par défaut). */
+    commandTimeoutMs?: number
+    /** Délai maximal d'attente du traitement d'un code (5 s par défaut). */
+    codeHandlerTimeoutMs?: number
+}
+
+function logInvalidIncoming(socket: Socket, eventName: string, issues: z.ZodIssue[]) {
+    logger.warn({
+        socketId: socket.id,
+        event: eventName,
+        issues: issues.map(({code, path, message}) => ({code, path, message})),
+    }, "Invalid IoT payload")
+}
+
+function redactGatewayToken(message: string): string {
+    const token = process.env.IOT_GATEWAY_TOKEN
+    return token ? message.split(token).join('[REDACTED]') : message
+}
+
+function errorMessage(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error)
+    return redactGatewayToken(message)
+}
+
+function getUnknownEventType(payload: unknown): string | undefined {
+    if (typeof payload !== 'object' || payload === null || !('type' in payload)) return undefined
+    const type = payload.type
+    if (typeof type !== 'string' || type === 'door' || type === 'code') return undefined
+    return redactGatewayToken(type)
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    })
+
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer)
+    })
 }
 
 export type IotAdapter = {
@@ -60,13 +105,21 @@ export function createSocketAdapter(
     const registry = createRegistry()
     const sockets = new Map<GatewayId, Socket>()
     const pending = new Map<CommandId, PendingCommand>()
+    const commandTimeoutMs = deps.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS
+    const codeHandlerTimeoutMs = deps.codeHandlerTimeoutMs ?? DEFAULT_CODE_HANDLER_TIMEOUT_MS
+    if (!Number.isFinite(commandTimeoutMs) || commandTimeoutMs <= 0) {
+        throw new RangeError('commandTimeoutMs must be a positive finite number')
+    }
+    if (!Number.isFinite(codeHandlerTimeoutMs) || codeHandlerTimeoutMs <= 0) {
+        throw new RangeError('codeHandlerTimeoutMs must be a positive finite number')
+    }
 
     const doorHandlers = new Set<(event: DoorEvent) => void>()
     let codeHandler: ((request: CodeRequest) => Promise<CodeResult>) | undefined
 
     let started: boolean = false
 
-    function sendCommand(gatewayId: GatewayId, command: IotCommand, timeoutMs = 5000): Promise<IotCommandAck> {
+    function sendCommand(gatewayId: GatewayId, command: IotCommand, timeoutMs = commandTimeoutMs): Promise<IotCommandAck> {
         const socket = sockets.get(gatewayId)
         if (!socket) {
             return Promise.reject(new Error(`Gateway ${gatewayId} is offline`))
@@ -108,9 +161,13 @@ export function createSocketAdapter(
     }
 
     async function execute(command: IotCommandPayload): Promise<IotCommandResult> {
+        const commandType = command.type
+        const commandAction = command.action
         const gatewayId = getMainGatewayId()
         if (!gatewayId) {
-            return {ok: false, error: "No gateway connected"}
+            const error = 'No gateway connected'
+            logger.warn({commandType, commandAction, error}, 'IoT command not sent')
+            return {ok: false, error}
         }
 
         const fullCommand = {
@@ -122,10 +179,15 @@ export function createSocketAdapter(
             await sendCommand(gatewayId, fullCommand)
             return {ok: true}
         } catch (error) {
-            return {
-                ok: false,
-                error: (error instanceof Error ? error.message : String(error))
-            }
+            const message = errorMessage(error)
+            logger.error({
+                gatewayId,
+                commandId: fullCommand.commandId,
+                commandType,
+                commandAction,
+                error: message,
+            }, 'IoT command failed')
+            return {ok: false, error: message}
         }
     }
 
@@ -135,13 +197,34 @@ export function createSocketAdapter(
             return {ok: false, error: `Unknown cue: ${name}`}
         }
 
-        const results = await Promise.all(commands.map((command) => execute(command)))
-        const failure = results.find((result) => !result.ok)
+        // Best effort : toutes les commandes partent en parallèle, sans rollback matériel.
+        const results = await Promise.all(commands.map(async (command) => ({
+            command,
+            result: await execute(command),
+        })))
+        const failures = results.flatMap(({command, result}) => result.ok ? [] : [{
+            command,
+            error: result.error ?? "unknown error",
+        }])
 
-        if (failure) {
+        if (failures.length > 0) {
+            const succeededCommands = commands.length - failures.length
+            logger.warn({
+                cue: name,
+                gatewayId: getMainGatewayId(),
+                succeededCommands,
+                totalCommands: commands.length,
+                failures: failures.map(({command, error}) => ({
+                    commandType: command.type,
+                    commandAction: command.action,
+                    error: redactGatewayToken(error),
+                })),
+            }, 'IoT cue completed with failures')
             return {
                 ok: false,
-                error: `Cue ${name}: ${failure.error ?? "unknown error"}`
+                error: `Cue ${name}: ${succeededCommands}/${commands.length} commandes appliquées en best effort, sans rollback`,
+                succeededCommands,
+                failures,
             }
         }
 
@@ -176,29 +259,44 @@ export function createSocketAdapter(
     }
 
     function handleHello(socket: Socket, hello: IotHello) {
-        if (hello.gatewayId && hello.at && hello.state) {
-            logger.info({socketId: socket.id, gatewayId: hello.gatewayId}, "Gateway connected")
-
-            const previousSocket = sockets.get(hello.gatewayId)
-            sockets.set(hello.gatewayId, socket)
-            registry.markOnline(hello.gatewayId, socket.id, Date.now(), hello.state)
-
-            if (previousSocket && previousSocket.id !== socket.id) {
-                previousSocket.disconnect(true)
-            }
-
-            const iotWelcome: IotWelcome = {
-                sessionId: deps.getSessionId(),
-                desiredState: deps.getDesiredState(),
-                at: Date.now()
-            }
-            socket.emit(IOT_EVENTS.WELCOME, iotWelcome)
-
+        const activeGatewayId = getMainGatewayId()
+        if (activeGatewayId && activeGatewayId !== hello.gatewayId) {
+            logger.warn({
+                socketId: socket.id,
+                gatewayId: hello.gatewayId,
+                activeGatewayId,
+            }, "Additional IoT gateway rejected; only one gateway is supported")
+            socket.disconnect(true)
+            return
         }
+
+        logger.info({socketId: socket.id, gatewayId: hello.gatewayId}, "Gateway connected")
+
+        const previousSocket = sockets.get(hello.gatewayId)
+        if (previousSocket && previousSocket.id !== socket.id) {
+            rejectPendingForGateway(
+                hello.gatewayId,
+                new Error(`Gateway ${hello.gatewayId} reconnected with a new socket`),
+            )
+        }
+
+        sockets.set(hello.gatewayId, socket)
+        registry.markOnline(hello.gatewayId, socket.id, Date.now(), hello.state)
+
+        if (previousSocket && previousSocket.id !== socket.id) {
+            previousSocket.disconnect(true)
+        }
+
+        const iotWelcome: IotWelcome = {
+            sessionId: deps.getSessionId(),
+            desiredState: deps.getDesiredState(),
+            at: Date.now()
+        }
+        socket.emit(IOT_EVENTS.WELCOME, iotWelcome)
     }
 
     function handleCommandAck(socket: Socket, ack: IotCommandAck) {
-        logger.debug({socketId: socket.id, ack}, "Command ACK received")
+        logger.debug({socketId: socket.id, commandId: ack.commandId, ok: ack.ok}, "Command ACK received")
 
         const gatewayId = registry.getGatewayId(socket.id)
         if (!gatewayId) return
@@ -231,7 +329,12 @@ export function createSocketAdapter(
     }
 
     async function handleEvent(socket: Socket, event: IotEvent) {
-        logger.debug({socketId: socket.id, event}, "Event received")
+        logger.debug({
+            socketId: socket.id,
+            eventId: event.eventId,
+            eventType: event.type,
+            deviceId: event.deviceId,
+        }, "Event received")
         const gatewayId = registry.getGatewayId(socket.id)
         if (!gatewayId) return
         registry.touch(gatewayId, Date.now())
@@ -255,11 +358,15 @@ export function createSocketAdapter(
             case 'code':
                 if (codeHandler) {
                     try {
-                        const result: CodeResult = await codeHandler({
-                            deviceId: event.deviceId,
-                            code: event.code,
-                            at: event.at
-                        })
+                        const result: CodeResult = await withTimeout(
+                            codeHandler({
+                                deviceId: event.deviceId,
+                                code: event.code,
+                                at: event.at
+                            }),
+                            codeHandlerTimeoutMs,
+                            `Code handler timed out after ${codeHandlerTimeoutMs}ms`,
+                        )
                         socket.emit(IOT_EVENTS.EVENT_ACK, {
                             eventId: event.eventId,
                             ok: true,
@@ -270,11 +377,17 @@ export function createSocketAdapter(
                             }
                         })
                     } catch (err) {
-                        logger.error({err}, "Error in code handler")
+                        const error = errorMessage(err)
+                        logger.error({
+                            socketId: socket.id,
+                            eventId: event.eventId,
+                            deviceId: event.deviceId,
+                            error,
+                        }, "Error in code handler")
                         socket.emit(IOT_EVENTS.EVENT_ACK, {
                             eventId: event.eventId,
                             ok: false,
-                            error: (err as Error).message
+                            error,
                         })
                     }
                 } else {
@@ -329,7 +442,15 @@ export function createSocketAdapter(
             return
         }
 
-        if (socket.handshake.auth?.token !== expected) {
+        const token = socket.handshake.auth?.token
+        if (typeof token !== 'string') {
+            next(new Error('unauthorized'))
+            return
+        }
+
+        const actual = Buffer.from(token)
+        const configured = Buffer.from(expected)
+        if (actual.length !== configured.length || !timingSafeEqual(actual, configured)) {
             next(new Error('unauthorized'))
             return
         }
@@ -340,12 +461,45 @@ export function createSocketAdapter(
     function onConnection(socket: Socket) {
         logger.debug({socketId: socket.id}, "Gateway connected on /iot")
 
-        socket.on(IOT_EVENTS.HELLO, (hello: IotHello) => handleHello(socket, hello))
-        socket.on(IOT_EVENTS.COMMAND_ACK, (ack: IotCommandAck) => handleCommandAck(socket, ack))
-        socket.on(IOT_EVENTS.EVENT, (event: IotEvent) => handleEvent(socket, event).catch(err => {
-            logger.error({socketId: socket.id, err}, "Error handling event")
-        }))
-        socket.on(IOT_EVENTS.STATE, (state: IotDeviceState) => handleState(socket, state))
+        socket.on(IOT_EVENTS.HELLO, (payload: unknown) => {
+            const parsed = helloSchema.safeParse(payload)
+            if (!parsed.success) {
+                logInvalidIncoming(socket, IOT_EVENTS.HELLO, parsed.error.issues)
+                return
+            }
+            handleHello(socket, parsed.data)
+        })
+        socket.on(IOT_EVENTS.COMMAND_ACK, (payload: unknown) => {
+            const parsed = commandAckSchema.safeParse(payload)
+            if (!parsed.success) {
+                logInvalidIncoming(socket, IOT_EVENTS.COMMAND_ACK, parsed.error.issues)
+                return
+            }
+            handleCommandAck(socket, parsed.data)
+        })
+        socket.on(IOT_EVENTS.EVENT, (payload: unknown) => {
+            const parsed = eventSchema.safeParse(payload)
+            if (!parsed.success) {
+                const eventType = getUnknownEventType(payload)
+                if (eventType !== undefined) {
+                    logger.warn({socketId: socket.id, eventType}, 'Unknown IoT event type')
+                } else {
+                    logInvalidIncoming(socket, IOT_EVENTS.EVENT, parsed.error.issues)
+                }
+                return
+            }
+            handleEvent(socket, parsed.data).catch(err => {
+                logger.error({socketId: socket.id, err}, "Error handling event")
+            })
+        })
+        socket.on(IOT_EVENTS.STATE, (payload: unknown) => {
+            const parsed = deviceStateSchema.safeParse(payload)
+            if (!parsed.success) {
+                logInvalidIncoming(socket, IOT_EVENTS.STATE, parsed.error.issues)
+                return
+            }
+            handleState(socket, parsed.data)
+        })
 
         socket.on('disconnect', (reason) => handleDisconnect(socket, reason))
     }
@@ -372,10 +526,10 @@ export function createSocketAdapter(
         if (!started) return Promise.resolve(undefined);
         started = false
         iot.off('connection', onConnection)
-        iot.disconnectSockets(true)
         rejectAllPendingCommands(new Error('iot adapter stopped'))
-        doorHandlers.clear()
-        codeHandler = undefined
+        sockets.clear()
+        registry.clear()
+        iot.disconnectSockets(true)
 
         logger.info(`socket.io server stopped on namespace ${IOT_NAMESPACE}`)
         return Promise.resolve(undefined);

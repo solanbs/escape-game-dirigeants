@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import type { ForumData, PageView } from '@escape/shared'
 import Forum from '@/templates/Forum.vue'
 

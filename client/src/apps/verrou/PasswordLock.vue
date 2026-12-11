@@ -40,7 +40,9 @@ async function valider() {
       <span v-if="data.solved" aria-hidden="true">✅</span>
       {{ data.label }}
     </label>
-    <div class="verrou__ligne">
+    <!-- Déjà résolu (par ce joueur, un autre ou le MJ) : on le dit, plutôt qu'un champ grisé muet. -->
+    <p v-if="data.solved" class="verrou__resolu" role="status">✅ Déverrouillé</p>
+    <div v-else class="verrou__ligne">
       <input
         :id="`verrou-${node.id}`"
         v-model="saisie"
@@ -109,6 +111,13 @@ async function valider() {
 .verrou__ligne button:disabled {
   background: #94a3b8;
   cursor: default;
+}
+
+.verrou__resolu {
+  margin: 0;
+  padding: 0.45rem 0;
+  font-weight: 600;
+  color: #15803d;
 }
 
 .verrou__message {

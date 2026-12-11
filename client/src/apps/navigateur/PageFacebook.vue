@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
-import type { PageView, SiteData } from '@escape/shared'
-import Site from '@/templates/Site.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
+import type { FacebookData, PageView } from '@escape/shared'
+import Facebook from '@/templates/Facebook.vue'
 
 const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
 
-const data = computed(() => props.page.data as SiteData)
+const data = computed(() => props.page.data as FacebookData)
 
 </script>
 
@@ -18,6 +18,6 @@ const data = computed(() => props.page.data as SiteData)
     <BarreNavigateur :url="page.url" :icone="page.onglet?.icone" @back="$emit('back')" @google="$emit('google')" />
 
     <!-- 3. Le contenu du site : le template reçoit uniquement `data` -->
-    <Site :data="data" />
+    <Facebook :data="data" />
   </div>
 </template>

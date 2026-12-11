@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed  } from 'vue'
 import '@/styles/style_google.css'
-import BarreNavigateur from '@/components/BarreNavigateur.vue'
-import type { IndexFileData, PageView } from '@escape/shared'
-import IndexFile from '@/templates/IndexFile.vue'
+import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
+import type { ArticleData, PageView } from '@escape/shared'
+import Article from '@/templates/Article.vue'
 
 const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
 
-const data = computed(() => props.page.data as IndexFileData)
+
+const data = computed(() => props.page.data as ArticleData)
 
 </script>
 
@@ -18,6 +19,6 @@ const data = computed(() => props.page.data as IndexFileData)
     <BarreNavigateur :url="page.url" :icone="page.onglet?.icone" @back="$emit('back')" @google="$emit('google')" />
 
     <!-- 3. Le contenu du site : le template reçoit uniquement `data` -->
-    <IndexFile :data="data" />
+    <Article :data="data" />
   </div>
 </template>
