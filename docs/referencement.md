@@ -18,8 +18,12 @@ du scénario. Les éléments marqués **À définir** restent à préciser.
 | 4 — Intrusion | Blogs sur SuperSecure et le code | Pages de documentation et résultats leurres autour du système et de son code par défaut. **À définir :** source et indice exacts qui conduisent à la bonne réponse. | Trouver le code permettant de désactiver l'alarme. |
 | 4 — Intrusion | LinkedIn de Sébastien Friand | Profil vitrine du dirigeant, sans indice. | Confirmer son rôle de dirigeant. |
 | 4 — Recherche locale | Poste Windows de Maël Morin | **À définir :** fichiers, messages ou autres traces contenant les indices permettant de retrouver ses identifiants. | Trouver les informations de session nécessaires pour installer le remote shell. |
-| 5 — Élévation de privilèges | Poste des attaquants / navigateur | **À construire :** environnement d'énigme autour de l'élévation de privilèges via GTFOBins. | Obtenir les privilèges nécessaires à l'accès aux plans aéro. |
-| 6 — Vol de données | Poste des attaquants / interface de jeu | **À construire :** exfiltration des plans aéro et lancement simulé du ransomware. | Terminer l'attaque et déclencher le débrief. |
+| 5 — Élévation de privilèges | C2 — scanner réseau | Petite liste de 8 à 10 machines : PC par service, imprimante, contrôleur de domaine, NAS de sauvegarde, serveur SharePoint (avec sa version), serveur de fichiers du bureau d'études. **À définir :** noms et versions. | Repérer le serveur SharePoint et noter sa version. |
+| 5 — Élévation de privilèges | Faux Google — fiches CVE | Plusieurs fiches CVE réelles de SharePoint : ToolShell CVE-2025-53770 (la bonne), CVE-2025-49704 / 49706 (corrigées le 8 juillet 2025, leurres), SharePoint en ligne non touché. **À définir :** pages et recherches. | Recouper la version du serveur pour trouver la faille qui le touche encore. |
+| 5 — Élévation de privilèges | C2 — modules d'exploitation | Plusieurs modules ; seul celui de CVE-2025-53770 fonctionne, les autres échouent et font perdre du temps. | Prendre le contrôle du serveur SharePoint. |
+| 5 — Élévation de privilèges | SharePoint de l'écurie | Tous les sites. Sur celui du service informatique, une procédure (du genre « Arrivée d'un nouveau collaborateur ») contient le mot de passe d'un compte administrateur. **À définir :** la procédure et le titulaire du compte. | Récupérer un compte administrateur. |
+| 6 — Vol de données | C2 — serveur de fichiers du bureau d'études, puis outil d'exfiltration | Accessible seulement avec le compte administrateur. Les plans aéro de la CR-27, parmi des dossiers leurres. **À définir :** les leurres, la forme de l'exfiltration. | Exfiltrer les plans. |
+| 6 — Ransomware | C2 — déploiement | Lancement du ransomware sur tout le réseau avec le compte administrateur ; effet IoT et note de rançon sur les tablettes. **À définir :** lancement, note de rançon. | Terminer l'attaque et déclencher le débrief. |
 
 ## Recherches Google et résultats attendus
 
