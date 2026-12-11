@@ -11,6 +11,7 @@ import { ScenarioError } from './errors.js'
 import { normalizeVisible, VisibleSchema, type VisibleCondition } from './visible.js'
 import { describeIssues, readYaml } from './yaml.js'
 import { checkOutput } from './deroule.js'
+import { isImageField, mediaResolver } from './medias.js'
 
 export type PageDef = {
   /** Identifiant unique de la page (barre d'adresse). */
@@ -21,7 +22,8 @@ export type PageDef = {
   onglet?: { icone?: string }
   /**
    * Contenu transmis au template. Les parties avec `visible` y portent leur
-   * condition déjà normalisée (VisibleCondition).
+   * condition déjà normalisée (VisibleCondition), et les images leur adresse
+   * (`/medias/<scénario>/<chemin>`, voir medias.ts).
    */
   data: unknown
   /** Nom du fichier, pour les messages d'erreur. */
@@ -52,6 +54,7 @@ export function loadPages(dir: string, config: ScenarioConfig): PageDef[] {
   }
 
   const roles = new Set(Object.keys(config.roles))
+  const media = mediaResolver(dir)
   const problems: string[] = []
   const pages: PageDef[] = []
   const fileByUrl = new Map<string, string>()
@@ -74,7 +77,12 @@ export function loadPages(dir: string, config: ScenarioConfig): PageDef[] {
     }
 
     // Les parties de page avec `visible` : même vérification, et condition normalisée.
-    const data = normalizeContent(raw.data, 'data', (path, message) => problems.push(`${file} : ${path} : ${message}`), roles)
+    // Les images : fichier vérifié dans assets/, chemin remplacé par son adresse.
+    const data = normalizeContent(raw.data, 'data', {
+      report: (path, message) => problems.push(`${file} : ${path} : ${message}`),
+      roles,
+      media,
+    })
 
     const other = fileByUrl.get(raw.url)
     if (other) problems.push(`${file} : url « ${raw.url} » déjà utilisée par ${other}`)
@@ -94,25 +102,34 @@ export function loadPages(dir: string, config: ScenarioConfig): PageDef[] {
   return pages
 }
 
+type ContentContext = {
+  report: (path: string, message: string) => void
+  roles: Set<string>
+  media: ReturnType<typeof mediaResolver>
+}
+
 /**
  * Parcourt le contenu : vérifie chaque clé `visible` rencontrée et la remplace
- * par sa forme normalisée. Renvoie une copie du contenu.
+ * par sa forme normalisée ; vérifie chaque image (voir isImageField) et la
+ * remplace par son adresse. Renvoie une copie du contenu.
  */
-function normalizeContent(
-  value: unknown,
-  path: string,
-  report: (path: string, message: string) => void,
-  roles: Set<string>,
-): unknown {
+function normalizeContent(value: unknown, path: string, ctx: ContentContext): unknown {
+  const { report, roles } = ctx
   if (Array.isArray(value)) {
-    return value.map((item, i) => normalizeContent(item, `${path}[${i}]`, report, roles))
+    return value.map((item, i) => normalizeContent(item, `${path}[${i}]`, ctx))
   }
   if (value === null || typeof value !== 'object') return value
 
   const result: Record<string, unknown> = {}
   for (const [key, child] of Object.entries(value)) {
+    if (isImageField(key, child)) {
+      const resolved = ctx.media(child.trim())
+      if ('error' in resolved) report(`${path}.${key}`, resolved.error)
+      else result[key] = resolved.url
+      continue
+    }
     if (key !== 'visible') {
-      result[key] = normalizeContent(child, `${path}.${key}`, report, roles)
+      result[key] = normalizeContent(child, `${path}.${key}`, ctx)
       continue
     }
     const parsed = VisibleSchema.safeParse(child)

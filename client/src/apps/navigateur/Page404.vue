@@ -2,11 +2,12 @@
 /*
  * Le faux navigateur quand la page demandée n'est pas affichable :
  * chargement en cours, page introuvable (le serveur a répondu ok: false),
- * ou page disparue (page:update avec page: null). Lit state/pages.ts.
+ * ou page disparue (app:update avec ok: false). Lit state/pages.ts.
  */
 import '@/styles/style_google.css'
 import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import { pageOuverte } from '@/state/pages'
+import '@/styles/style_404.css'
 
 defineEmits<{ back: []; google: [] }>()
 
@@ -26,37 +27,3 @@ defineEmits<{ back: []; google: [] }>()
     </main>
   </div>
 </template>
-
-<style scoped>
-.page-404 {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.8rem;
-  padding: 2rem;
-  background: #f8f9fa;
-  color: #5f6368;
-  text-align: center;
-}
-
-.page-404 h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  color: #202124;
-}
-
-.page-404 p {
-  margin: 0;
-}
-
-.page-404 button {
-  margin-top: 0.5rem;
-  padding: 0.5rem 1.5rem;
-  border: 1px solid #dadce0;
-  border-radius: 4px;
-  background: white;
-  cursor: pointer;
-}
-</style>

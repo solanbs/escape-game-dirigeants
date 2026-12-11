@@ -1,0 +1,208 @@
+/* Thème agence / mission : variables dans styles/theme_agence.css */
+.jmj {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 1100px;
+  margin: 1.25rem auto 0;
+  padding: 1.75rem;
+  border: 1px solid var(--ag-bord);
+  border-top: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon);
+  background: linear-gradient(180deg, var(--ag-carte-2) 0%, var(--ag-carte) 100%);
+  box-shadow: var(--ag-ombre);
+  color: var(--ag-texte);
+}
+
+.jmj h2,
+.jmj h3 {
+  margin: 0;
+}
+
+.jmj h3 {
+  margin-bottom: 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.jmj__bloc {
+  padding-top: 1rem;
+  border-top: 1px solid var(--ag-trait);
+  font-size: 0.9rem;
+}
+
+.jmj__gris {
+  color: var(--ag-texte-doux);
+  font-size: 0.8rem;
+}
+
+.jmj__indices,
+.jmj__ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.jmj__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+  padding: 1rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  background: rgba(10, 18, 34, 0.35);
+}
+
+.jmj__form > strong {
+  color: var(--ag-or-clair);
+}
+
+/* Boutons */
+.jmj button {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: var(--ag-rayon-petit);
+  background: linear-gradient(180deg, var(--ag-or-clair) 0%, var(--ag-or) 100%);
+  color: var(--ag-texte-sur-or);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.2s ease, background 0.2s ease;
+}
+
+.jmj button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.jmj button:disabled {
+  background: var(--ag-carte-2);
+  color: var(--ag-texte-doux);
+  cursor: not-allowed;
+}
+
+.jmj .jmj__secondaire,
+.jmj .jmj__indice {
+  border-color: var(--ag-trait);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--ag-texte);
+  font-weight: 600;
+}
+
+.jmj .jmj__indice .jmj__gris {
+  font-weight: 400;
+}
+
+.jmj .jmj__indice:hover {
+  background: rgba(148, 163, 184, 0.2);
+}
+
+/* Indice utile maintenant : doré */
+.jmj .jmj__indice--utile {
+  border-color: var(--ag-bord);
+  background: var(--ag-or-voile);
+  color: var(--ag-or-clair);
+}
+
+.jmj .jmj__indice--choisi {
+  outline: 2px solid var(--ag-or);
+  outline-offset: 2px;
+}
+
+.jmj input,
+.jmj select,
+.jmj textarea {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-champ);
+  color: var(--ag-texte);
+  font: inherit;
+}
+
+.jmj textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.jmj input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--ag-or);
+}
+
+.jmj input:focus,
+.jmj select:focus,
+.jmj textarea:focus {
+  border-color: var(--ag-or);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ag-or-voile);
+}
+
+/* Le journal */
+.jmj__journal {
+  display: flex;
+  flex-direction: column;
+  max-height: 420px;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  list-style: none;
+}
+
+.jmj__journal li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--ag-trait);
+}
+
+.jmj__journal li:last-child {
+  border-bottom: 0;
+}
+
+/* Ce que seul le MJ voit (mécanique) : en retrait */
+.jmj__mj {
+  color: var(--ag-texte-doux);
+  background: rgba(10, 18, 34, 0.35);
+}
+
+.jmj__type {
+  min-width: 4.5rem;
+  color: var(--ag-or-clair);
+  font-family: var(--ag-police-code);
+  font-size: 0.75rem;
+}
+
+.jmj__mj .jmj__type {
+  color: var(--ag-texte-doux);
+}
+
+.jmj__pour {
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  font-size: 0.72rem;
+}
+
+.jmj summary {
+  cursor: pointer;
+  color: var(--ag-texte-doux);
+}
+
+.jmj__trace code {
+  display: block;
+  background: transparent;
+  color: var(--ag-texte-doux);
+  font-family: var(--ag-police-code);
+  font-size: 0.75rem;
+}

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { Server } from 'socket.io'
 import { io as connect } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { RechercheResult } from '@escape/shared'
+import type { CommandResult, RechercheResult } from '@escape/shared'
 import { attachConnections } from '../src/modules/connections/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
 import { loadSearch, normalizeSearch, type PageDef } from '../src/modules/scenario-loader/index.js'
@@ -163,15 +163,19 @@ describe('search.yaml invalide : le scénario ne peut pas être chargé', () => 
 })
 
 describe('dans une partie', () => {
-  it('session.search : résultats du rôle, et chaque recherche notée dans le journal du MJ seulement', () => {
+  it('session.read browser.search : résultats du rôle, et chaque recherche notée dans le journal du MJ seulement', () => {
     const { outputs, calls } = fakeOutputs()
     const game = new SessionManager({ games: demoGames(), repo: new MemorySessionRepo(), outputs, log: silentLog })
-    assert.deepEqual(game.search('ops', 'ops-1', 'ecnasiol'), []) // pas de partie
+    const chercher = (query: string, trace = true) => game.read('ops', 'ops-1', { node: 'browser', input: 'search', payload: { query } }, trace)
+    const urls = (query: string) => ((chercher(query)?.data as RechercheResult).results ?? []).map((r) => r.url)
+
+    assert.equal(chercher('ecnasiol'), null) // pas de partie : pas de navigateur
     game.create('A', 'demo')
     game.start()
-    assert.deepEqual(game.search('ops', 'ops-1', 'Super Secure').map((r) => r.url), [])
+    assert.deepEqual(urls('Super Secure'), [])
     game.force({ node: 'alarmPanel', output: 'solved' })
-    assert.deepEqual(game.search('ops', 'ops-1', 'Super Secure').map((r) => r.url), ['supersecure-alarmes.fr/archives/notices'])
+    assert.deepEqual(urls('Super Secure'), ['supersecure-alarmes.fr/archives/notices'])
+    chercher('Super Secure', false) // recalculée pour la suivre (app:update) : pas de trace
 
     const notes = calls.journal.filter((e) => e.type === 'recherche')
     assert.deepEqual(notes.map((e) => e.data), [
@@ -179,6 +183,16 @@ describe('dans une partie', () => {
       { de: 'ops-1', saisie: 'Super Secure', resultats: 1 },
     ])
     assert.ok(notes.every((e) => e.pour === undefined))
+  })
+
+  it('pas de recherche sans navigateur visible, ni sur une autre application', () => {
+    const game = new SessionManager({ games: demoGames(), repo: new MemorySessionRepo(), outputs: fakeOutputs().outputs, log: silentLog })
+    game.create('A', 'demo')
+    game.start()
+    // Le courrier est une application du master : pas de lecture « search », ni pour l'ops (invisible).
+    assert.equal(game.read('master', 'master-1', { node: 'courrier', input: 'search', payload: { query: 'x' } }), null)
+    assert.equal(game.read('ops', 'ops-1', { node: 'courrier', input: 'search', payload: { query: 'x' } }), null)
+    assert.equal(game.read('ops', 'ops-1', { node: 'inconnu', input: 'search', payload: { query: 'x' } }), null)
   })
 
   it('une tablette cherche par Socket.IO et reçoit seulement les résultats', async () => {
@@ -203,19 +217,24 @@ describe('dans une partie', () => {
       forceNew: true,
     })
     try {
-      await new Promise((resolve) => socket.on('welcome', resolve))
-      const ask = (payload: unknown) => new Promise<RechercheResult>((resolve) => socket.emit('search', payload, resolve))
+      await new Promise((resolve) => socket.on('view', resolve))
+      // Comme toute application : cmd sur la lecture « search » du navigateur.
+      const ask = (payload: unknown) =>
+        new Promise<CommandResult>((resolve) => socket.emit('cmd', { node: 'browser', input: 'search', payload }, resolve))
       assert.deepEqual(await ask({ query: 'linkedin de David Ecnasiol' }), {
-        results: [
+        ok: true,
+        data: {
+          results: [
           {
             url: 'linkedin.com/in/david-ecnasiol',
             title: 'David Ecnasiol – Fondateur – Aérofourneau Consulting | LinkedIn',
             snippet: 'Bordeaux · Ingénieur aérodynamicien · Expérience : Carbona Racing Team',
           },
-        ],
+          ],
+        },
       })
-      assert.deepEqual(await ask({ query: 'carbona badge' }), { results: [] }) // page du master
-      assert.deepEqual(await ask({ query: 42 }), { results: [] })
+      assert.deepEqual(await ask({ query: 'carbona badge' }), { ok: true, data: { results: [] } }) // page du master
+      assert.deepEqual(await ask({ query: 42 }), { ok: false, message: 'Demande mal formée' })
     } finally {
       socket.disconnect()
       await new Promise<void>((resolve) => io.close(() => resolve()))

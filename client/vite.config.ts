@@ -21,6 +21,11 @@ export default defineConfig({
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
+      // Les images des pages (dossier assets/ des scénarios), servies par le serveur.
+      '/medias': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
       '/socket.io': {
         target: 'http://localhost:3000',
         ws: true,

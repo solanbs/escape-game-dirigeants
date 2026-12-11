@@ -1,54 +1,45 @@
 /*
- * Les écrans que le front sait afficher, et les applications de chacun.
+ * Les écrans que le front sait afficher.
  *
  * Le front ne connaît AUCUN rôle (CLAUDE.md §3.4) : c'est config.yaml qui donne
  * un écran à chaque rôle (champ `ecran`), reçu à la connexion dans `welcome`
  * (state/connexion.ts, `connexion.ecran`). Exemple dans config.yaml :
  *
- *   master: { …, ecran: bureau }           → tout : actif et passif
- *   ops:    { …, ecran: bureau-lecture }   → lecture : navigateur et fichiers
+ *   master: { …, ecran: bureau }
+ *   ops:    { …, ecran: bureau-lecture }
  *
- * Ajouter un rôle = lui choisir un écran dans config.yaml, aucun code à modifier.
- * Ajouter un écran = l'ajouter ici : le composant qui l'affiche et ses applications
- * (et le documenter dans architecture.md §5.5).
+ * Un écran ne dit que COMMENT afficher (le composant). CE QUI est affiché (les
+ * icônes des applications, les champs de saisie) vient des nœuds de la vue
+ * (CLAUDE.md §3.11) : ce sont les `visible` du scénario qui donnent à chaque rôle
+ * ses applications. Aujourd'hui, les deux écrans s'affichent de la même façon ;
+ * `bureau-lecture` est gardé pour les config.yaml qui l'utilisent.
  *
- * Les applications sont PROVISOIRES : à terme, elles viendront des nœuds App de la
- * vue envoyée par le serveur (Application.vue). Rappel : masquer une application ne
- * protège rien, c'est le serveur qui vérifie chaque action (`allow`).
+ * Ajouter un écran = l'ajouter ici (et le documenter dans architecture.md §5.5).
  */
 import type { Component } from 'vue'
 import BureauWindows from '@/os/BureauWindows.vue'
 
-/** Une application du bureau. */
-export type Appli =
-  /** Le faux navigateur (Google + pages) : lecture. */
-  | 'navigateur'
-  /** Le courrier (échange avec David) : action. */
-  | 'courrier'
-  /** L'explorateur de fichiers de la session de Maël : indices de l'intrusion. */
-  | 'fichiers'
-
-/** Un écran : le composant qui l'affiche, et ses applications. */
+/** Un écran : le composant qui l'affiche. */
 export type Ecran = {
-  /** Reçoit `applis` et `verrous`, émet `google` et `mail` (voir BureauWindows.vue). */
+  /** Reçoit `applications` et `verrous` (nœuds de la vue), émet `google` et `mail` (voir BureauWindows.vue). */
   affichage: Component
-  applis: readonly Appli[]
 }
 
 export const ECRANS: Record<string, Ecran> = {
-  /** Tout ce qui est actif et passif (rôle qui agit). */
-  bureau: { affichage: BureauWindows, applis: ['navigateur', 'courrier', 'fichiers'] },
-  /** Seulement ce qui se lit (rôles qui cherchent et lisent) : pages et fichiers, pas le courrier. */
-  'bureau-lecture': { affichage: BureauWindows, applis: ['navigateur', 'fichiers'] },
+  /** Un bureau Windows (rôle qui agit). */
+  bureau: { affichage: BureauWindows },
+  /** Le même bureau (rôles qui cherchent et lisent) : la différence vient des nœuds visibles. */
+  'bureau-lecture': { affichage: BureauWindows },
 }
 
 /**
  * L'écran indiqué par config.yaml (`connexion.ecran`). Un écran inconnu (faute de
- * frappe) donne l'écran le plus restreint, avec un avertissement dans la console.
+ * frappe) donne l'écran `bureau`, avec un avertissement dans la console : ce
+ * qu'il montre dépend de toute façon des nœuds visibles par le rôle.
  */
 export function ecranDe(nom: string): Ecran {
   const ecran = ECRANS[nom]
   if (ecran) return ecran
-  console.warn(`[ecrans] écran inconnu « ${nom} » (config.yaml) : écran « bureau-lecture » utilisé`)
-  return ECRANS['bureau-lecture']!
+  console.warn(`[ecrans] écran inconnu « ${nom} » (config.yaml) : écran « bureau » utilisé`)
+  return ECRANS.bureau!
 }

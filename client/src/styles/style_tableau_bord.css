@@ -1,0 +1,283 @@
+/* Thème agence / mission : variables dans styles/theme_agence.css */
+.tdb {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 1100px;
+  margin: 1.25rem auto 0;
+  padding: 1.75rem;
+  border: 1px solid var(--ag-bord);
+  border-top: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon);
+  background: linear-gradient(180deg, var(--ag-carte-2) 0%, var(--ag-carte) 100%);
+  box-shadow: var(--ag-ombre);
+  color: var(--ag-texte);
+}
+
+.tdb h2,
+.tdb h3 {
+  margin: 0;
+}
+
+.tdb h3 {
+  margin-bottom: 0.6rem;
+  color: var(--ag-texte);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.tdb__bloc {
+  padding-top: 1rem;
+  border-top: 1px solid var(--ag-trait);
+}
+
+.tdb__defile {
+  overflow-x: auto;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+}
+
+.tdb__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.tdb__table th {
+  position: sticky;
+  top: 0;
+  background: var(--ag-nuit-2);
+  color: var(--ag-texte-doux);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.tdb__table th,
+.tdb__table td {
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--ag-trait);
+  text-align: left;
+  vertical-align: top;
+}
+
+.tdb__table tbody tr:nth-child(even) {
+  background: rgba(10, 18, 34, 0.3);
+}
+
+.tdb__table tbody tr:hover {
+  background: var(--ag-or-voile);
+}
+
+.tdb code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  background: var(--ag-champ);
+  color: var(--ag-or-clair);
+  font-family: var(--ag-police-code);
+}
+
+.tdb__table code {
+  font-size: 0.75rem;
+  word-break: break-all;
+}
+
+.tdb__inactif td {
+  opacity: 0.5;
+}
+
+.tdb__type {
+  display: block;
+  color: var(--ag-texte-doux);
+  font-size: 0.75rem;
+}
+
+h3 .tdb__type {
+  display: inline;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Règles de visibilité : vert = visible, gris = à venir, rouge = disparu */
+.tdb__regle {
+  display: inline-block;
+  margin: 0.1rem 0.25rem 0.1rem 0;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+
+.tdb__regle--visible {
+  background: var(--ag-ok-voile);
+  color: #8ce0bf;
+}
+
+.tdb__regle--a-venir {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--ag-texte-doux);
+}
+
+.tdb__regle--disparu {
+  background: var(--ag-danger-voile);
+  color: #ffb4b6;
+}
+
+/* Boutons */
+.tdb button {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: var(--ag-rayon-petit);
+  background: linear-gradient(180deg, var(--ag-or-clair) 0%, var(--ag-or) 100%);
+  color: var(--ag-texte-sur-or);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.2s ease, background 0.2s ease;
+}
+
+.tdb button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.tdb button:disabled {
+  background: var(--ag-carte-2);
+  color: var(--ag-texte-doux);
+  cursor: not-allowed;
+}
+
+/* Sortie à déclencher : contour doré ; déjà déclenchée : verte */
+.tdb .tdb__sortie {
+  margin: 0 0.3rem 0.3rem 0;
+  border-color: var(--ag-bord);
+  background: var(--ag-or-voile);
+  color: var(--ag-or-clair);
+}
+
+.tdb .tdb__sortie:hover {
+  background: var(--ag-or);
+  color: var(--ag-texte-sur-or);
+}
+
+.tdb .tdb__sortie--faite {
+  border-color: rgba(63, 182, 139, 0.45);
+  background: var(--ag-ok-voile);
+  color: #8ce0bf;
+}
+
+.tdb .tdb__secondaire {
+  border-color: var(--ag-bord);
+  background: transparent;
+  color: var(--ag-or-clair);
+}
+
+.tdb .tdb__secondaire:hover {
+  background: var(--ag-or-voile);
+}
+
+.tdb input,
+.tdb select {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--ag-trait);
+  border-radius: var(--ag-rayon-petit);
+  background: var(--ag-champ);
+  color: var(--ag-texte);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.tdb input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--ag-or);
+}
+
+.tdb input:focus,
+.tdb select:focus {
+  border-color: var(--ag-or);
+  outline: none;
+}
+
+.tdb__forcer,
+.tdb__filtres,
+.tdb__roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+  font-size: 0.85rem;
+}
+
+.tdb__forcer > span {
+  color: var(--ag-texte-doux);
+}
+
+.tdb ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.tdb li {
+  margin: 0.25rem 0;
+}
+
+.tdb__fired {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.6rem;
+  margin: 0;
+  padding-left: 1.2rem;
+  color: #8ce0bf;
+  font-family: var(--ag-police-code);
+  font-size: 0.8rem;
+}
+
+.tdb__vuecomme {
+  margin-top: 0.7rem;
+  padding: 0.8rem 1rem;
+  border-left: 3px solid var(--ag-or);
+  border-radius: var(--ag-rayon-petit);
+  background: rgba(10, 18, 34, 0.45);
+  font-size: 0.85rem;
+}
+
+.tdb__vuecomme strong {
+  color: var(--ag-or-clair);
+}
+
+.tdb summary {
+  cursor: pointer;
+  color: var(--ag-texte-doux);
+}
+
+.tdb__puce {
+  display: inline-block;
+  margin: 0 0.3rem 0.3rem 0;
+}
+
+.tdb__page {
+  margin-bottom: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--ag-rayon-petit);
+  background: rgba(10, 18, 34, 0.3);
+  font-size: 0.85rem;
+}
+
+.tdb__page p {
+  margin: 0.2rem 0;
+}
+
+.tdb__page .tdb__type {
+  display: inline;
+  margin: 0 0.4rem;
+}
+
+.tdb__page ul {
+  margin: 0;
+}

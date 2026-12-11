@@ -3,7 +3,8 @@
  * Le shell « Bureau » : ce que voit une tablette connectée, partie lancée.
  *
  * - l'écran que config.yaml donne à son rôle (ecrans.ts : `connexion.ecran` →
- *   son composant, dans os/, et ses applications) ;
+ *   son composant, dans os/) ;
+ * - les icônes des applications : une par nœud App de la vue (CLAUDE.md §3.11) ;
  * - les applications ouvertes par-dessus : Navigateur, Courrier (apps/) ;
  * - les nœuds de la vue (connexion.vue.nodes) : champs de saisie donnés au bureau,
  *   mails et comptes à rebours en liste à droite (provisoire) ;
@@ -15,27 +16,32 @@ import { computed, ref, watch, type Component } from 'vue'
 import Mail from '@/apps/courrier/Mail.vue'
 import MailThread from '@/apps/courrier/MailThread.vue'
 import Navigateur from '@/apps/navigateur/Navigateur.vue'
-import { ecranDe, type Appli } from '@/ecrans'
+import { ecranDe } from '@/ecrans'
 import { seDeconnecter } from '@/network/connexion'
+import { donneesApp } from '@/os/applications'
 import Notifications from '@/os/Notifications.vue'
 import Timer from '@/os/Timer.vue'
 import { connexion } from '@/state/connexion'
+import '@/styles/style_bureau.css'
 
 /** Ce qui est affiché : le bureau, ou une application ouverte en plein écran. */
 const ouvert = ref<'bureau' | 'navigateur' | 'courrier'>('bureau')
 
-/** L'écran indiqué par config.yaml pour ce rôle (ecrans.ts) : son composant et ses applications. */
+/** L'écran indiqué par config.yaml pour ce rôle (ecrans.ts) : son composant. */
 const ecran = computed(() => ecranDe(connexion.ecran))
-const applis = computed(() => ecran.value.applis)
-const peut = (appli: Appli) => applis.value.includes(appli)
+
+/** Les applications de cette tablette : les nœuds App de la vue (une icône chacun). */
+const applications = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type === 'App'))
+/** Le courrier n'existe que si le scénario donne un nœud App `Mail` à cette tablette. */
+const aCourrier = computed(() => applications.value.some((n) => donneesApp(n).app === 'Mail'))
 
 /**
  * Les nœuds de la vue (connexion.vue.nodes) : un composant par `type`, comme
- * ENVELOPPES pour les templates de page. Les nœuds App n'y sont pas : ce seront
- * les icônes du bureau (os/Application.vue), quand le bureau sera construit depuis la vue.
+ * ENVELOPPES pour les templates de page. Les nœuds App et PasswordLock n'y sont
+ * pas : ce sont des icônes de l'écran (applications et verrous).
  */
 const NOEUDS: Record<string, Component> = { MailThread, Timer }
-/** Types affichés ailleurs : PasswordLock → une icône et une fenêtre sur le bureau ; App → plus tard. */
+/** Types affichés par l'écran : PasswordLock → une icône et une fenêtre ; App → une icône (os/Application.vue). */
 const TYPES_AILLEURS = ['PasswordLock', 'App']
 
 const noeuds = computed(() => (connexion.vue?.nodes ?? []).filter((n) => n.type in NOEUDS))
@@ -85,7 +91,7 @@ watch(
     <component
       :is="ecran.affichage"
       v-if="ouvert === 'bureau'"
-      :applis="applis"
+      :applications="applications"
       :verrous="verrous"
       @google="ouvert = 'navigateur'"
       @mail="ouvert = 'courrier'"
@@ -93,57 +99,15 @@ watch(
 
     <Navigateur
       v-else-if="ouvert === 'navigateur'"
-      :avec-courrier="peut('courrier')"
+      :avec-courrier="aCourrier"
       @fermer="ouvert = 'bureau'"
       @courrier="ouvert = 'courrier'"
     />
 
     <Mail
-      v-else-if="ouvert === 'courrier' && peut('courrier')"
+      v-else-if="ouvert === 'courrier' && aCourrier"
       @close="ouvert = 'bureau'"
       @badge-obtenu="() => {}"
     />
   </div>
 </template>
-
-<style scoped>
-/* Provisoire : la liste des nœuds de la vue, à droite sous « Quitter ». */
-.noeuds {
-  position: fixed;
-  z-index: 20;
-  top: 4.5rem;
-  right: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  width: min(22rem, calc(100% - 2rem));
-  max-height: calc(100% - 9rem);
-  overflow-y: auto;
-}
-
-/* Bouton « Quitter » : en haut à droite, au-dessus du bureau (z-index du bureau : 1 à 10). */
-.quitter {
-  position: fixed;
-  z-index: 20;
-  top: calc(env(safe-area-inset-top, 0px) + 1rem);
-  right: 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.5rem 0.9rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 999px;
-  background: rgba(15, 23, 35, 0.8);
-  color: #ffffff;
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-}
-
-.quitter:hover {
-  background: #c62828;
-  border-color: #c62828;
-}
-</style>

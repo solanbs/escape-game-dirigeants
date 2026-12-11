@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { Server } from 'socket.io'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, describe, it } from 'vitest'
-import type { CommandResult, EtatPartie, PageUpdate, PageWatchResult, PartieTerminee, ViewState, Welcome } from '@escape/shared'
+import type { AppUpdate, CommandResult, EtatPartie, PageView, PartieTerminee, ViewState, Welcome } from '@escape/shared'
 import { attachConnections, type Connections } from '../src/modules/connections/index.js'
 import { MemorySessionRepo } from '../src/modules/persistence/index.js'
 import { SessionManager } from '../src/modules/session/index.js'
@@ -35,7 +35,7 @@ beforeEach(async () => {
     outputs: {
       sessionChanged: () => connections?.sessionChanged(),
       pushViews: () => connections?.pushViews(),
-      pagesChanged: () => connections?.pagesChanged(),
+      readsChanged: () => connections?.readsChanged(),
       journal: (entry) => connections?.journal(entry),
       cue() {},
     },
@@ -193,49 +193,77 @@ describe('fin de partie', () => {
   })
 })
 
-/** Demande une page et renvoie la réponse directe du serveur. */
-function watch(socket: Socket, payload: unknown): Promise<PageWatchResult> {
-  return new Promise((resolve) => socket.emit('page:watch', payload, resolve))
-}
-
-describe('page:watch', () => {
-  it('une ops reçoit la page publique, sans le post pas encore débloqué', async () => {
-    openGame()
-    const { socket } = await tablet({ code: 'ABCD', password: OPS })
-    const result = await watch(socket, { url: 'linkedin.com/in/david-ecnasiol' })
-    assert.equal(result.ok, true)
-    if (!result.ok) return
-    assert.equal(result.page.template, 'Linkedin')
-    assert.ok(!postIds(result.page.data).includes('anciens-salaries'))
-    assert.ok(!JSON.stringify(result.page).includes('visible'))
-  })
-
-  it('la page du master est « introuvable » pour une ops, visible pour le master', async () => {
-    openGame()
-    const ops = await tablet({ code: 'ABCD', password: OPS })
-    assert.deepEqual(await watch(ops.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' }), { ok: false })
-    const master = await tablet({ code: 'ABCD', password: MASTER })
-    assert.equal((await watch(master.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' })).ok, true)
-  })
-
-  it('une demande mal formée ou une page inconnue répondent { ok: false }', async () => {
-    openGame()
-    const { socket } = await tablet({ code: 'ABCD', password: OPS })
-    assert.deepEqual(await watch(socket, { adresse: 'x' }), { ok: false })
-    assert.deepEqual(await watch(socket, { url: 'nexiste.pas' }), { ok: false })
-  })
-})
-
 /** Envoie une commande et renvoie la réponse directe du serveur. */
 function command(socket: Socket, payload: unknown): Promise<CommandResult> {
   return new Promise((resolve) => socket.emit('cmd', payload, resolve))
 }
 
-/** Attend le prochain page:update (ou null après `ms`). */
-function nextUpdate(socket: Socket, ms = 500): Promise<PageUpdate | null> {
+/** Ouvre une page : la lecture `open` du navigateur (nœud browser de la démo), comme toute commande. */
+function open(socket: Socket, payload: unknown): Promise<CommandResult> {
+  return command(socket, { node: 'browser', input: 'open', payload })
+}
+const pageOf = (result: CommandResult | undefined) => result?.data as PageView
+
+describe('le navigateur, une application comme les autres : cmd browser.open', () => {
+  it('une ops reçoit la page publique, sans le post pas encore débloqué', async () => {
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
+    const result = await open(socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.equal(result.ok, true)
+    assert.equal(pageOf(result).template, 'Linkedin')
+    assert.ok(!postIds(pageOf(result).data).includes('anciens-salaries'))
+    assert.ok(!JSON.stringify(result).includes('visible'))
+  })
+
+  it('la page du master est « introuvable » pour une ops, visible pour le master', async () => {
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    assert.deepEqual(await open(ops.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' }), { ok: false, message: 'Page introuvable' })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    assert.equal((await open(master.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' })).ok, true)
+  })
+
+  it('une demande mal formée ou une page inconnue répondent ok: false', async () => {
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
+    assert.deepEqual(await open(socket, { adresse: 'x' }), { ok: false, message: 'Demande mal formée' })
+    assert.deepEqual(await open(socket, { url: 'nexiste.pas' }), { ok: false, message: 'Page introuvable' })
+  })
+
+  it('avant le lancement, pas de navigateur : aucune page', async () => {
+    openGame(false)
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
+    const result = await open(socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.equal(result.ok, false)
+    assert.equal(result.data, undefined)
+  })
+
+  it('les anciens messages du navigateur (page:watch, search) n’existent plus : un seul protocole, cmd', async () => {
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
+    const reponse = await Promise.race([
+      new Promise((resolve) => socket.emit('page:watch', { url: 'linkedin.com/in/david-ecnasiol' }, resolve)),
+      new Promise((resolve) => socket.emit('search', { query: 'ecnasiol' }, resolve)),
+      wait(200).then(() => 'aucune réponse'),
+    ])
+    assert.equal(reponse, 'aucune réponse')
+  })
+
+  it('ouvrir une page ne change pas la partie et ne laisse aucune trace dans le journal', async () => {
+    openGame()
+    const { socket } = await tablet({ code: 'ABCD', password: OPS })
+    const avant = { fired: [...session.dashboard()!.fired], journal: session.journal().length }
+    await open(socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.deepEqual(session.dashboard()!.fired, avant.fired)
+    assert.equal(session.journal().length, avant.journal)
+  })
+})
+
+/** Attend le prochain app:update (ou null après `ms`). */
+function nextUpdate(socket: Socket, ms = 500): Promise<AppUpdate | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms)
-    socket.once('page:update', (update: PageUpdate) => {
+    socket.once('app:update', (update: AppUpdate) => {
       clearTimeout(timer)
       resolve(update)
     })
@@ -244,23 +272,39 @@ function nextUpdate(socket: Socket, ms = 500): Promise<PageUpdate | null> {
 
 const postIds = (data: unknown) => (data as { activite: { id: string }[] }).activite.map((p) => p.id)
 
-describe('cmd et page:update : une page qui change en direct', () => {
+describe('cmd et app:update : une page qui change en direct', () => {
   it('le master envoie le mail : la page de l’ops se met à jour toute seule', async () => {
     openGame()
     const ops = await tablet({ code: 'ABCD', password: OPS })
     const master = await tablet({ code: 'ABCD', password: MASTER })
 
-    const avant = await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
-    assert.ok(avant.ok && !postIds(avant.page.data).includes('anciens-salaries'))
+    const avant = await open(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.ok(avant.ok && !postIds(pageOf(avant).data).includes('anciens-salaries'))
 
     const update = nextUpdate(ops.socket)
     assert.deepEqual(await command(master.socket, { node: 'mailDavid', input: 'send' }), { ok: true, message: 'Mail envoyé' })
 
     const recu = await update
-    assert.ok(recu?.page, 'la tablette ops aurait dû recevoir page:update')
-    assert.equal(recu.url, 'linkedin.com/in/david-ecnasiol')
-    assert.ok(postIds(recu.page.data).includes('anciens-salaries'))
+    assert.ok(recu?.result.ok, 'la tablette ops aurait dû recevoir app:update')
+    assert.equal(recu.node, 'browser')
+    assert.equal(recu.input, 'open')
+    assert.deepEqual(recu.payload, { url: 'linkedin.com/in/david-ecnasiol' })
+    assert.ok(postIds(pageOf(recu.result).data).includes('anciens-salaries'))
     assert.ok(!JSON.stringify(recu).includes('visible'))
+  })
+
+  it('une page « introuvable » qui se débloque arrive toute seule', async () => {
+    openGame()
+    const ops = await tablet({ code: 'ABCD', password: OPS })
+    const master = await tablet({ code: 'ABCD', password: MASTER })
+    // La notice n'est visible qu'après la coupure de l'alarme (pages/notice-supersecure.yml).
+    assert.equal((await open(ops.socket, { url: 'supersecure-alarmes.fr/archives/notices' })).ok, false)
+
+    const update = nextUpdate(ops.socket)
+    assert.equal((await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' })).ok, true)
+    const recu = await update
+    assert.equal(recu?.result.ok, true)
+    assert.equal(pageOf(recu?.result).url, 'supersecure-alarmes.fr/archives/notices')
   })
 
   it('avant le lancement, les joueurs connectés ne peuvent pas agir', async () => {
@@ -281,18 +325,18 @@ describe('cmd et page:update : une page qui change en direct', () => {
     assert.deepEqual(await command(master.socket, { noeud: 'mailDavid' }), { ok: false, message: 'Commande mal formée' })
   })
 
-  it('pas de mise à jour pour une page quittée (page:unwatch), ni quand rien ne change', async () => {
+  it('pas de mise à jour quand rien ne change, ni pour une page remplacée par une autre', async () => {
     openGame()
     const ops = await tablet({ code: 'ABCD', password: OPS })
     const master = await tablet({ code: 'ABCD', password: MASTER })
-    await watch(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
+    await open(ops.socket, { url: 'linkedin.com/in/david-ecnasiol' })
 
     const rien = nextUpdate(ops.socket, 200)
     await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'mauvais' })
     assert.equal(await rien, null)
 
-    ops.socket.emit('page:unwatch', { url: 'linkedin.com/in/david-ecnasiol' })
-    await wait(50)
+    // Seule la dernière lecture de chaque entrée est suivie : le LinkedIn n'est plus regardé.
+    await open(ops.socket, { url: 'intranet.carbona-racing.fr/notes/acces-bureaux' })
     const quittee = nextUpdate(ops.socket, 200)
     await command(master.socket, { node: 'mailDavid', input: 'send' })
     assert.equal(await quittee, null)
@@ -314,8 +358,8 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     const [vueMaster] = await views(master, 1)
     const [vueOps] = await views(ops, 1)
     assert.equal(vueMaster?.ecran, 'bureau')
-    assert.deepEqual(nodeIds(vueMaster), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
-    assert.deepEqual(nodeIds(vueOps), ['browser', 'cracker'])
+    assert.deepEqual(nodeIds(vueMaster), ['browser', 'courrier', 'explorateur', 'cracker', 'mailDavid', 'alarmPanel'])
+    assert.deepEqual(nodeIds(vueOps), ['browser', 'explorateur', 'cracker'])
     assert.ok(!JSON.stringify(vueMaster).includes('SuperSecure1234'), 'jamais de solution dans une vue')
   })
 
@@ -324,7 +368,7 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     const ops = await tablet({ code: 'ABCD', password: OPS })
     assert.deepEqual(nodeIds((await views(ops, 1))[0]), [])
     session.start()
-    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker'])
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'explorateur', 'cracker'])
   })
 
   it('l’action d’un AUTRE joueur met à jour la vue, seulement chez ceux pour qui elle change', async () => {
@@ -338,7 +382,7 @@ describe('view : ce que voit chaque tablette, poussé par le serveur', () => {
     // la session de Maël ne change que celle du master.
     await command(master.socket, { node: 'alarmPanel', input: 'submit', payload: 'SuperSecure1234' })
     assert.ok(nodeIds((await views(master, 2))[1]).includes('maelSession'))
-    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'cracker', 'rondeAgent'])
+    assert.deepEqual(nodeIds((await views(ops, 2))[1]), ['browser', 'explorateur', 'cracker', 'rondeAgent'])
     await command(master.socket, { node: 'maelSession', input: 'submit', payload: 'morinm:Carbona2024' })
     assert.ok(nodeIds((await views(master, 3))[2]).includes('shell'))
     await wait(100)

@@ -35,8 +35,8 @@ export interface Outputs {
   sessionChanged(): void
   /** L'état a changé : recalculer et envoyer la vue de chaque rôle. */
   pushViews(): void
-  /** L'état a changé : recalculer les pages regardées et envoyer celles qui ont changé. */
-  pagesChanged(): void
+  /** L'état a changé : recalculer les lectures suivies par les tablettes (pages ouvertes…) et envoyer celles qui ont changé (app:update). */
+  readsChanged(): void
   /** Une nouvelle entrée de journal : à livrer aux tablettes concernées (`pour`) et au MJ. */
   journal(entry: JournalEntry): void
   /** Joue un cue IoT. Branché sur IotPort.cue() ; les erreurs sont gérées par l'adaptateur. */

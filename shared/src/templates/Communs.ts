@@ -117,7 +117,7 @@ export type Formation = Conditionnel & {
 export type Entete = Conditionnel & {
   nom: string
   slogan?: string
-  logo?: string // emoji ou nom de fichier image
+  logo?: string // emoji, ou chemin d'une image dans assets/ (ex. "carbona.png")
   telephone?: string
   menu?: string[] // ex. ["Accueil", "Produits", "Contact"]
   bouton?: string // ex. "S'inscrire"
@@ -128,5 +128,6 @@ export type Bandeau = Conditionnel & {
   titre: string
   texte: string
   bouton?: string // ex. "En savoir plus"
-  image?: string // ex. "/page.html" ou "https://example.com"
+  /** Image de fond du bandeau : chemin dans scenarios/<scénario>/assets/. */
+  image?: string
 }

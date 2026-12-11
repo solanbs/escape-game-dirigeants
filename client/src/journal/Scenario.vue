@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* Entrée « scenario » : écrite par le scénario (clé `journal:` d'un nœud), ex. « Alarme désactivée à 14h32 ». */
 import type { ScenarioData } from '@escape/shared'
+import '@/styles/style_scenario.css'
 
 defineProps<{ data: ScenarioData }>()
 </script>
@@ -11,10 +12,3 @@ defineProps<{ data: ScenarioData }>()
     {{ data.texte }}
   </p>
 </template>
-
-<style scoped>
-.entree-scenario {
-  margin: 0;
-  white-space: pre-line;
-}
-</style>

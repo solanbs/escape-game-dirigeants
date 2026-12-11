@@ -56,7 +56,7 @@ const enveloppe = computed(() => {
   return recue ? (ENVELOPPES[recue.template] ?? PageFictive) : null
 })
 
-/** Clic sur un résultat, adresse tapée, onglet de la page : on demande la page au serveur (page:watch). */
+/** Clic sur un résultat, adresse tapée, onglet de la page : on demande la page au serveur (lecture open du navigateur). */
 function ouvrirPage(url: string) {
   demanderPage(url)
   affichage.value = 'page'
@@ -65,7 +65,7 @@ function ouvrirPage(url: string) {
 /** Url de la page restée ouverte dans son onglet pendant qu'on est sur Google. */
 const ongletSite = ref<string | null>(null)
 
-/** Clic sur l'onglet Google : l'onglet de la page reste, on arrête de la regarder (page:unwatch). */
+/** Clic sur l'onglet Google : l'onglet de la page reste, on la ferme (ses mises à jour seront ignorées). */
 function allerSurGoogle() {
   ongletSite.value = pageOuverte.url || null
   fermerPage()

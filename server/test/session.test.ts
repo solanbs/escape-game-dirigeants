@@ -101,7 +101,7 @@ describe('lancement', () => {
   it('un scénario devenu invalide depuis son chargement empêche le lancement', () => {
     const real = demoGames()
     let cassé = false
-    const games = { list: real.list, load: (id: string) => {
+    const games = { list: real.list, assetsDir: real.assetsDir, load: (id: string) => {
       if (cassé) throw new ScenarioError(`${id}/config.yaml`, ['YAML invalide'])
       return real.load(id)
     } }
@@ -159,8 +159,8 @@ describe('scénario de démo, de bout en bout', () => {
     game.create('Les Requins', 'demo')
     game.start()
 
-    assert.deepEqual(visible('master'), ['browser', 'cracker', 'mailDavid', 'alarmPanel'])
-    assert.deepEqual(visible('ops'), ['browser', 'cracker'])
+    assert.deepEqual(visible('master'), ['browser', 'courrier', 'explorateur', 'cracker', 'mailDavid', 'alarmPanel'])
+    assert.deepEqual(visible('ops'), ['browser', 'explorateur', 'cracker'])
 
     // L'opé n'a pas le champ à l'écran ; une commande forgée est quand même refusée.
     assert.equal(play(ops, 'alarmPanel', 'submit', 'SuperSecure1234').ok, false)
@@ -186,7 +186,7 @@ describe('scénario de démo, de bout en bout', () => {
     assert.ok(visible('master').includes('exfil'))
 
     // Les opé n'ont jamais vu les outils offensifs (seulement le compte à rebours de la ronde).
-    assert.deepEqual(visible('ops'), ['browser', 'cracker', 'rondeAgent'])
+    assert.deepEqual(visible('ops'), ['browser', 'explorateur', 'cracker', 'rondeAgent'])
 
     // Le MJ voit tout, y compris les nœuds sans vue joueur (cue IoT, AllOf…).
     assert.ok(game.gmView().some((n) => n.id === 'alarmOffCue'))
@@ -208,10 +208,10 @@ describe('pages et sorties déclenchées', () => {
     const ids = () => (game.page('ops', 'linkedin.com/in/david-ecnasiol')!.data as { activite: { id: string }[] }).activite.map((p) => p.id)
     assert.ok(!ids().includes('anciens-salaries'))
 
-    const avant = calls.pagesChanged
+    const avant = calls.readsChanged
     game.dispatch({ node: 'mailDavid', input: 'send', from: master })
     assert.ok(ids().includes('anciens-salaries'))
-    assert.ok(calls.pagesChanged > avant)
+    assert.ok(calls.readsChanged > avant)
   })
 
   it('après la fin de la partie, plus aucune page', () => {

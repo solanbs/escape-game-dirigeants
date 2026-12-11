@@ -16,7 +16,7 @@ data:
   profil:
     nom: David Ecnasiol
     titre: Fondateur @ Aérofourneau Consulting | Ingénieur aérodynamicien
-    photo: ""
+    photo: david-ecnasiol.png   # fichier de assets/ (image servie par le serveur)
     banniere: ""
     localisation: Bordeaux
     relations: ""

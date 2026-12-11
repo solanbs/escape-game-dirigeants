@@ -8,6 +8,9 @@
  *   … -- master123 --cmd mailDavid.send                        (envoie une action : noeud.entrée[=valeur])
  *   … -- ops123 --search "linkedin de david ecnasiol"          (une recherche dans le faux Google)
  *
+ * --page et --search passent par le navigateur de la vue (nœud App, app: Browser), comme le
+ * front : `cmd` sur ses lectures `open` et `search`, puis `app:update` quand la réponse change.
+ *
  * Affiche chaque vue reçue (`view` : les nœuds que voit la tablette), poussée par le serveur,
  * et son journal (`journal` à la connexion, puis `journal:add` à chaque entrée qui la concerne).
  *
@@ -16,7 +19,7 @@
  * avec son jeton, comme le fera une vraie tablette.
  */
 import { io } from 'socket.io-client'
-import type { AuthPayload, CommandResult, JournalVue, PageUpdate, PageWatchResult, RechercheResult, ViewState, Welcome } from '@escape/shared'
+import type { AppUpdate, AuthPayload, CommandResult, JournalVue, PageView, RechercheResult, ViewState, Welcome } from '@escape/shared'
 
 const args = process.argv.slice(2)
 const pageIndex = args.indexOf('--page')
@@ -47,23 +50,8 @@ socket.on('welcome', (welcome: Welcome) => {
   // Les reconnexions suivantes utilisent le jeton, pas le mot de passe.
   socket.auth = { token: welcome.token }
 
-  if (pageUrl) {
-    socket.emit('page:watch', { url: pageUrl }, (result: PageWatchResult) => {
-      if (!result.ok) {
-        console.log(`[${heure()}] 📄 page « ${pageUrl} » : introuvable`)
-        return
-      }
-      console.log(`[${heure()}] 📄 page reçue : « ${result.page.url} », template ${result.page.template}`)
-      console.log(indent(result.page.data))
-    })
-  }
-
-  if (searchArg !== undefined) {
-    socket.emit('search', { query: searchArg }, (result: RechercheResult) => {
-      console.log(`[${heure()}] 🔎 « ${searchArg} » : ${result.results.length} résultat(s)`)
-      for (const r of result.results) console.log(`            ${r.url} — ${r.title}`)
-    })
-  }
+  // --page et --search attendent la première vue : il faut l'id du navigateur.
+  navigateurServi = false
 
   if (cmdArg) {
     // noeud.entrée[=valeur], ex. mailDavid.send ou alarmPanel.submit=1234
@@ -75,9 +63,40 @@ socket.on('welcome', (welcome: Welcome) => {
   }
 })
 
+/** --page / --search déjà envoyés depuis la dernière connexion ? */
+let navigateurServi = false
+
 socket.on('view', (view: ViewState) => {
   const noeuds = view.nodes.map((n) => n.id).join(', ') || '(rien)'
   console.log(`[${heure()}] 👁  vue (écran « ${view.ecran} ») : ${noeuds}`)
+
+  if (navigateurServi || (pageUrl === undefined && searchArg === undefined)) return
+  navigateurServi = true
+  const browser = view.nodes.find((n) => n.type === 'App' && (n.data as { app?: string }).app === 'Browser')
+  if (!browser) {
+    console.log(`[${heure()}] ❌ pas de navigateur dans la vue de cette tablette (partie pas lancée ?)`)
+    return
+  }
+
+  if (pageUrl) {
+    socket.emit('cmd', { node: browser.id, input: 'open', payload: { url: pageUrl } }, (result: CommandResult) => {
+      if (!result.ok) {
+        console.log(`[${heure()}] 📄 page « ${pageUrl} » : introuvable`)
+        return
+      }
+      const page = result.data as PageView
+      console.log(`[${heure()}] 📄 page reçue : « ${page.url} », template ${page.template}`)
+      console.log(indent(page.data))
+    })
+  }
+
+  if (searchArg !== undefined) {
+    socket.emit('cmd', { node: browser.id, input: 'search', payload: { query: searchArg } }, (result: CommandResult) => {
+      const { results } = (result.data ?? { results: [] }) as RechercheResult
+      console.log(`[${heure()}] 🔎 « ${searchArg} » : ${results.length} résultat(s)`)
+      for (const r of results) console.log(`            ${r.url} — ${r.title}`)
+    })
+  }
 })
 
 /** Une entrée de journal sur une ligne : type, à l'écran ou non, contenu. */
@@ -92,13 +111,20 @@ socket.on('journal:add', (e: JournalVue) => {
   console.log(`[${heure()}] 📜 journal:add ${ligne(e)}`)
 })
 
-socket.on('page:update', (update: PageUpdate) => {
-  if (!update.page) {
-    console.log(`[${heure()}] 🔄 la page « ${update.url} » n'est plus visible`)
+/** La réponse à une lecture suivie a changé (la page regardée, la recherche…). */
+socket.on('app:update', (update: AppUpdate) => {
+  if (update.input !== 'open') {
+    console.log(`[${heure()}] 🔄 ${update.node}.${update.input} : nouvelle réponse`)
+    console.log(indent(update.result.data))
     return
   }
-  console.log(`[${heure()}] 🔄 mise à jour de la page « ${update.url} »`)
-  console.log(indent(update.page.data))
+  const { url: pageDemandee } = update.payload as { url: string }
+  if (!update.result.ok) {
+    console.log(`[${heure()}] 🔄 la page « ${pageDemandee} » n'est plus visible`)
+    return
+  }
+  console.log(`[${heure()}] 🔄 mise à jour de la page « ${pageDemandee} »`)
+  console.log(indent((update.result.data as PageView).data))
 })
 
 function indent(data: unknown): string {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, it } from 'vitest'
 import { checkPageReferences, loadConfig, loadDeroule, loadPages, ScenarioError } from '../src/modules/scenario-loader/index.js'
 import { createEngine, registry } from '../src/modules/timeline/index.js'
@@ -180,6 +180,89 @@ describe('loadPages', () => {
   it('refuse une condition visible mal écrite dans une partie', () => {
     const yaml = page('a.fr').replace('corps: []', 'corps:\n    - type: paragraphe\n      texte: t\n      visible: { aftr: x.done }')
     assertPagesRejected({ 'a.yml': yaml }, /data\.corps\[0\]\.visible/)
+  })
+})
+
+describe('loadPages : les images (assets/)', () => {
+  /** Un scénario avec ces pages et ces fichiers dans assets/ (chemin → contenu). */
+  function withAssets(pages: Record<string, string>, assets: string[]): string {
+    const dir = scenarioWithPages(pages)
+    for (const file of assets) {
+      mkdirSync(join(dir, 'assets', file, '..'), { recursive: true })
+      writeFileSync(join(dir, 'assets', file), 'image')
+    }
+    return dir
+  }
+  const imageBloc = (fichier: string) => page('a.fr').replace('corps: []', `corps:\n    - type: image\n      fichier: ${JSON.stringify(fichier)}`)
+  const corpsOf = (def: { data: unknown } | undefined) => (def!.data as { corps: Record<string, unknown>[] }).corps
+
+  it('remplace le chemin par l’adresse où le serveur sert l’image', () => {
+    const dir = withAssets({ 'a.yml': imageBloc('facebook/potager.jpg') }, ['facebook/potager.jpg'])
+    const [def] = loadPages(dir, roles)
+    assert.equal(corpsOf(def)[0]!.fichier, `/medias/${basename(dir)}/facebook/potager.jpg`)
+  })
+
+  it('traite photo, couverture et image partout dans la page, et laisse les champs vides', () => {
+    const yaml = `
+url: fb.fr
+template: Facebook
+visible: { roles: [ops] }
+data:
+  profil: { nom: David, photo: david.png, couverture: "" }
+  publications:
+    - { date: hier, texte: t, image: "sapin.webp" }
+`
+    const dir = withAssets({ 'a.yml': yaml }, ['david.png', 'sapin.webp'])
+    const data = loadPages(dir, roles)[0]!.data as { profil: Record<string, string>; publications: Record<string, string>[] }
+    assert.equal(data.profil.photo, `/medias/${basename(dir)}/david.png`)
+    assert.equal(data.profil.couverture, '')
+    assert.equal(data.publications[0]!.image, `/medias/${basename(dir)}/sapin.webp`)
+  })
+
+  it('banniere est une image ; logo seulement s’il finit par une extension d’image (sinon un emoji)', () => {
+    const yaml = `
+url: li.fr
+template: Linkedin
+visible: { roles: [ops] }
+data:
+  profil: { nom: David, banniere: bureau.jpg }
+  site: { nom: Journal, logo: "📰" }
+  entete: { nom: Carbona, logo: carbona.svg }
+`
+    const dir = withAssets({ 'a.yml': yaml }, ['bureau.jpg', 'carbona.svg'])
+    const data = loadPages(dir, roles)[0]!.data as Record<string, Record<string, string>>
+    assert.equal(data.profil!.banniere, `/medias/${basename(dir)}/bureau.jpg`)
+    assert.equal(data.site!.logo, '📰')
+    assert.equal(data.entete!.logo, `/medias/${basename(dir)}/carbona.svg`)
+  })
+
+  it('encode les caractères spéciaux du nom de fichier dans l’adresse', () => {
+    const dir = withAssets({ 'a.yml': imageBloc('photo équipe.jpg') }, ['photo équipe.jpg'])
+    assert.equal(corpsOf(loadPages(dir, roles)[0])[0]!.fichier, `/medias/${basename(dir)}/photo%20%C3%A9quipe.jpg`)
+  })
+
+  it('ne touche pas à un champ « image » qui n’est pas un texte (annonce : image: { fichier, legende })', () => {
+    const yaml = page('a.fr').replace('corps: []', 'corps: []\n  image: { fichier: v2.jpg, legende: La centrale }')
+    const dir = withAssets({ 'a.yml': yaml }, ['v2.jpg'])
+    const data = loadPages(dir, roles)[0]!.data as { image: Record<string, string> }
+    assert.deepEqual(data.image, { fichier: `/medias/${basename(dir)}/v2.jpg`, legende: 'La centrale' })
+  })
+
+  it('refuse une image absente du dossier assets/, en nommant la page et le champ', () => {
+    const dir = withAssets({ 'a.yml': imageBloc('absente.jpg') }, [])
+    assert.throws(() => loadPages(dir, roles), /a\.yml : data\.corps\[0\]\.fichier : image introuvable : assets\/absente\.jpg/)
+  })
+
+  it('refuse un fichier qui n’est pas une image', () => {
+    const dir = withAssets({ 'a.yml': imageBloc('notes.txt') }, ['notes.txt'])
+    assert.throws(() => loadPages(dir, roles), /« notes\.txt » n'est pas une image/)
+  })
+
+  it('refuse un chemin qui sort du dossier assets/, absolu, caché ou vers internet', () => {
+    for (const chemin of ['../scenario.yaml', '../config.yaml.png', '/etc/x.png', '.cache.png', 'a//b.png', 'https://exemple.fr/x.png', 'a\\b.png']) {
+      const dir = withAssets({ 'a.yml': imageBloc(chemin) }, [])
+      assert.throws(() => loadPages(dir, roles), /chemin d'image invalide/, chemin)
+    }
   })
 })
 

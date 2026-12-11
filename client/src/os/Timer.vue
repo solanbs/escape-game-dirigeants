@@ -12,6 +12,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { NodeView } from '@escape/shared'
 import { connexion } from '@/state/connexion'
+import '@/styles/style_timer.css'
 
 const props = defineProps<{ node: NodeView }>()
 
@@ -55,38 +56,3 @@ const urgent = computed(() => data.value.etat === 'en-cours' && restantMs.value 
     </span>
   </div>
 </template>
-
-<style scoped>
-.minuteur {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.8rem 1rem;
-  border-radius: 8px;
-  background: rgba(15, 23, 35, 0.85);
-  color: white;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(10px);
-}
-
-.minuteur__titre {
-  font-size: 0.85rem;
-  font-weight: 600;
-  opacity: 0.85;
-}
-
-.minuteur__temps {
-  font-size: 1.8rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.05em;
-}
-
-.minuteur--urgent .minuteur__temps {
-  color: #f87171;
-}
-
-.minuteur--fini {
-  opacity: 0.6;
-}
-</style>

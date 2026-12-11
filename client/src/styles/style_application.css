@@ -1,0 +1,5 @@
+/* L'apparence vient de .desktop-icon (style_windows.css) ; seulement l'état grisé ici. */
+.desktop-icon:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

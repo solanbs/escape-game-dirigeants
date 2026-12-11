@@ -9,6 +9,7 @@
 import '@/styles/style_google.css'
 import BarreNavigateur from '@/apps/navigateur/BarreNavigateur.vue'
 import type { PageView } from '@escape/shared'
+import '@/styles/style_fictive.css'
 
 const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
@@ -33,39 +34,3 @@ console.warn(`[PageFictive] « ${props.page.url} » : template inconnu « ${prop
     </main>
   </div>
 </template>
-
-<style scoped>
-.page-fictive__erreur {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.8rem;
-  padding: 2rem;
-  background: #f8f9fa;
-  color: #5f6368;
-  text-align: center;
-}
-
-.page-fictive__erreur h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  color: #202124;
-}
-
-.page-fictive__erreur p {
-  margin: 0;
-  max-width: 40rem;
-  line-height: 1.5;
-}
-
-.page-fictive__erreur button {
-  margin-top: 0.5rem;
-  padding: 0.5rem 1.5rem;
-  border: 1px solid #dadce0;
-  border-radius: 4px;
-  background: white;
-  cursor: pointer;
-}
-</style>

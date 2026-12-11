@@ -1,0 +1,7 @@
+/* Application que le front ne sait pas encore ouvrir : grisée. */
+.taskbar__btn:disabled { opacity: 0.5; cursor: default; }
+/* Identifiant de la tablette, à gauche de la barre des tâches (l'horloge est à droite). */
+.taskbar__tablette { position: absolute; left: 1rem; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.06); color: #202020; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.taskbar__point { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
+.taskbar__point--hors-ligne { background: #f59e0b; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -15,7 +15,7 @@ import Annonce from '@/templates/Annonce.vue'
 const props = defineProps<{ page: PageView }>()
 defineEmits<{ back: []; google: [] }>()
 
-// computed (et pas const) : quand le serveur envoie un page:update, `page` change
+// computed (et pas const) : quand le serveur envoie un app:update, `page` change
 // et l'affichage suit. Navigateur.vue ne nous donne qu'une page au template « Annonce ».
 const data = computed(() => props.page.data as AnnonceData)
 

@@ -9,6 +9,7 @@ import type { JournalTypeJoueur, JournalVue } from '@escape/shared'
 import Indice from './Indice.vue'
 import Message from './Message.vue'
 import Scenario from './Scenario.vue'
+import '@/styles/style_entree_journal.css'
 
 const props = defineProps<{ entree: JournalVue }>()
 
@@ -29,23 +30,3 @@ const heure = computed(() => new Date(props.entree.at).toLocaleTimeString('fr-FR
     <p v-else class="entree__inconnue">Entrée de type « {{ entree.type }} »</p>
   </article>
 </template>
-
-<style scoped>
-.entree {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.9rem;
-  line-height: 1.4;
-}
-
-.entree__heure {
-  font-size: 0.75rem;
-  color: #6b7280;
-}
-
-.entree__inconnue {
-  margin: 0;
-  color: #6b7280;
-}
-</style>

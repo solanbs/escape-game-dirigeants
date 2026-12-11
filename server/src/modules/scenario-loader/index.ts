@@ -24,6 +24,7 @@ export { normalizeSearch } from './search.js'
 export { JOURNAL_DATA, PourSchema, rolesOf } from './journal.js'
 export type { VisibleCondition, VisibleRule } from './visible.js'
 export { ScenarioError } from './errors.js'
+export { MEDIAS_URL } from './medias.js'
 export { checkDerouleReferences, checkIndiceReferences, checkPageReferences, loadConfig, loadDeroule, loadIndices, loadPages, loadSearch }
 
 export type LoadedScenario = {

@@ -14,10 +14,22 @@
 title: Démonstration du moteur (scénario de test)
 
 nodes:
-  # --- Applications passives, disponibles dès le début pour tout le monde ------
+  # --- Applications : chaque icône des tablettes vient d'un nœud App -------------
+  # emplacements : bureau (icône du bureau), barre (barre des tâches), menu (menu
+  # Démarrer) ; absent = bureau seulement.
   browser:
     type: App
-    config: { title: Navigateur, app: Browser }
+    config: { title: Navigateur, app: Browser, emplacements: [bureau, barre, menu] }
+    visible: { roles: [master, ops] }
+
+  courrier:                           # le client mail (fil avec David : mailDavid)
+    type: App
+    config: { title: Courrier, app: Mail, emplacements: [bureau, barre, menu] }
+    visible: { roles: [master] }
+
+  explorateur:                        # les fichiers de la session de Maël
+    type: App
+    config: { title: Explorateur, app: Files, emplacements: [bureau, barre, menu] }
     visible: { roles: [master, ops] }
 
   cracker:
